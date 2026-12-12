@@ -1,5 +1,5 @@
 --[[
-MonoUI v2.1 - минималистичная UI-библиотека для собственного Roblox experience.
+MonoUI v2.2 - минималистичная UI-библиотека для собственного Roblox experience.
 
 УСТАНОВКА В ROBLOX STUDIO
 1. Создай ModuleScript с именем MonoUI в ReplicatedStorage.
@@ -54,10 +54,22 @@ Control.__index = Control
 LabelHandle.__index = LabelHandle
 ViewportHandle.__index = ViewportHandle
 
-MonoUI.Version = "2.1.0"
+MonoUI.Version = "2.2.0"
 MonoUI.Animations = true
 
 MonoUI.Themes = {
+	Graphite = {
+		Background = Color3.fromRGB(30, 30, 30),
+		Panel = Color3.fromRGB(39, 39, 41),
+		Raised = Color3.fromRGB(55, 55, 58),
+		Hover = Color3.fromRGB(70, 70, 74),
+		Border = Color3.fromRGB(82, 82, 87),
+		Text = Color3.fromRGB(236, 236, 238),
+		Muted = Color3.fromRGB(152, 152, 158),
+		Off = Color3.fromRGB(72, 72, 76),
+		Accent = Color3.fromRGB(216, 184, 245),
+		AccentText = Color3.fromRGB(36, 24, 48),
+	},
 	Noir = {
 		Background = Color3.fromRGB(10, 10, 10),
 		Panel = Color3.fromRGB(18, 18, 18),
@@ -968,7 +980,7 @@ local function renderToggle(control, parent, isSetting, zIndex)
 		Visible = control._hasSettings or #control._settings > 0,
 		ZIndex = zIndex + 2,
 	})
-	round(gear, 4)
+	round(gear, 13)
 	window:_bindTheme(gear, "BackgroundColor3", "Raised")
 	window:_bindTheme(gear, "TextColor3", "Text")
 	window:_bindHover(gear, "Raised", "Hover")
@@ -1069,7 +1081,7 @@ local function renderSlider(control, parent, isSetting, zIndex)
 		ZIndex = zIndex + 2,
 	})
 	create("UIPadding", valueBox, { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6) })
-	round(valueBox, 4)
+	round(valueBox, 7)
 	window:_bindTheme(valueBox, "BackgroundColor3", "Raised")
 	window:_bindTheme(valueBox, "TextColor3", "Text")
 
@@ -1190,7 +1202,7 @@ local function renderTextBox(control, parent, isSetting, zIndex)
 		ZIndex = zIndex + 2,
 	})
 	create("UIPadding", box, { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) })
-	round(box, 4)
+	round(box, 8)
 	local stroke = outline(box, window._theme.Border, 0.25, 1)
 	window:_bindTheme(box, "BackgroundColor3", "Raised")
 	window:_bindTheme(box, "TextColor3", "Text")
@@ -1247,7 +1259,7 @@ local function renderDropdown(control, parent, isSetting, zIndex)
 		AutoButtonColor = false,
 		ZIndex = zIndex + 2,
 	})
-	round(trigger, 4)
+	round(trigger, 8)
 	local triggerStroke = outline(trigger, window._theme.Border, 0.25, 1)
 	window:_bindTheme(trigger, "BackgroundColor3", "Raised")
 	window:_bindTheme(triggerStroke, "Color", "Border")
@@ -1291,7 +1303,7 @@ local function renderDropdown(control, parent, isSetting, zIndex)
 		ClipsDescendants = true,
 		ZIndex = zIndex + 2,
 	})
-	round(listHolder, 5)
+	round(listHolder, 10)
 	local listStroke = outline(listHolder, window._theme.Border, 0.2, 1)
 	window:_bindTheme(listHolder, "BackgroundColor3", "Panel")
 	window:_bindTheme(listStroke, "Color", "Border")
@@ -1317,7 +1329,7 @@ local function renderDropdown(control, parent, isSetting, zIndex)
 			ZIndex = zIndex + 3,
 		})
 		create("UIPadding", searchBox, { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) })
-		round(searchBox, 4)
+		round(searchBox, 8)
 		window:_bindTheme(searchBox, "BackgroundColor3", "Raised")
 		window:_bindTheme(searchBox, "TextColor3", "Text")
 		window:_bindTheme(searchBox, "PlaceholderColor3", "Muted")
@@ -1409,7 +1421,7 @@ local function renderDropdown(control, parent, isSetting, zIndex)
 				ZIndex = zIndex + 4,
 			})
 			create("UIPadding", btn, { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) })
-			round(btn, 4)
+			round(btn, 8)
 			itemButtons[strVal] = btn
 
 			window:_connect(btn.Activated, function()
@@ -1495,7 +1507,7 @@ local function renderKeybind(control, parent, isSetting, zIndex)
 		AutoButtonColor = false,
 		ZIndex = zIndex + 2,
 	})
-	round(modeBtn, 4)
+	round(modeBtn, 8)
 	local modeStroke = outline(modeBtn, window._theme.Border, 0.35, 1)
 	window:_bindTheme(modeBtn, "BackgroundColor3", "Panel")
 	window:_bindTheme(modeBtn, "TextColor3", "Muted")
@@ -1515,7 +1527,7 @@ local function renderKeybind(control, parent, isSetting, zIndex)
 		AutoButtonColor = false,
 		ZIndex = zIndex + 2,
 	})
-	round(keyBtn, 4)
+	round(keyBtn, 8)
 	local keyStroke = outline(keyBtn, window._theme.Border, 0.25, 1)
 	window:_bindTheme(keyBtn, "BackgroundColor3", "Raised")
 	window:_bindTheme(keyBtn, "TextColor3", "Text")
@@ -1583,7 +1595,7 @@ local function renderColorPicker(control, parent, isSetting, zIndex)
 		AutoButtonColor = false,
 		ZIndex = zIndex + 2,
 	})
-	round(swatch, 4)
+	round(swatch, 8)
 	local stroke = outline(swatch, window._theme.Text, 0.35, 1)
 	window:_bindTheme(stroke, "Color", "Text")
 
@@ -1776,7 +1788,7 @@ local function attachContainerBuilders(target, getParent, getWindow, getScope)
 			AutoButtonColor = true,
 			ZIndex = 4,
 		})
-		round(button, 4)
+		round(button, 8)
 		ripple(window, button)
 		window:_bindTheme(button, "BackgroundColor3", "Accent")
 		window:_bindTheme(button, "TextColor3", "AccentText")
@@ -1930,7 +1942,7 @@ function Tab:AddSection(name, options)
 		LayoutOrder = nextLayoutOrder(self._page),
 		ZIndex = 3,
 	})
-	round(card, 6)
+	round(card, 12)
 	local cardStroke = outline(card, window._theme.Border, 0.35, 1)
 	window:_bindTheme(card, "BackgroundColor3", "Panel")
 	window:_bindTheme(cardStroke, "Color", "Border")
@@ -2117,7 +2129,7 @@ function Window:AddTab(name)
 		ZIndex = 4,
 	})
 	create("UIPadding", button, { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 8) })
-	round(button, 4)
+	round(button, 8)
 	self:_bindHover(button, "Panel", "Hover", function()
 		return self._activeTab == tab
 	end)
@@ -2233,7 +2245,7 @@ function Window:Confirm(options)
 		Active = true,
 		ZIndex = 46,
 	})
-	round(panel, 7)
+	round(panel, 14)
 	self:_bindTheme(panel, "BackgroundColor3", "Panel")
 
 	local function label(text, y, height, size, token)
@@ -2265,7 +2277,7 @@ function Window:Confirm(options)
 			AutoButtonColor = true,
 			ZIndex = 47,
 		})
-		round(btn, 4)
+		round(btn, 8)
 		self:_bindTheme(btn, "BackgroundColor3", background)
 		self:_bindTheme(btn, "TextColor3", color)
 		self:_connect(btn.Activated, function()
@@ -2326,7 +2338,7 @@ function Window:Notify(options)
 		ClipsDescendants = true,
 		ZIndex = 50,
 	})
-	round(toast, 6)
+	round(toast, 12)
 	local toastStroke = outline(toast, self._theme.Border, 0.15, 1)
 	self:_bindTheme(toast, "BackgroundColor3", "Panel")
 	self:_bindTheme(toastStroke, "Color", "Border")
@@ -2457,7 +2469,7 @@ function Window:_buildSettings()
 		Active = true,
 		ZIndex = 21,
 	})
-	round(panel, 7)
+	round(panel, 14)
 	local pStroke = outline(panel, self._theme.Border, 0.1, 1)
 	self:_bindTheme(panel, "BackgroundColor3", "Panel")
 	self:_bindTheme(pStroke, "Color", "Border")
@@ -2490,7 +2502,7 @@ function Window:_buildSettings()
 		AutoButtonColor = false,
 		ZIndex = 23,
 	})
-	round(close, 4)
+	round(close, 14)
 	self:_bindTheme(close, "BackgroundColor3", "Raised")
 	self:_bindTheme(close, "TextColor3", "Text")
 	self:_bindHover(close, "Raised", "Hover")
@@ -2582,7 +2594,7 @@ function Window:_buildColorPicker()
 		Active = true,
 		ZIndex = 31,
 	})
-	round(panel, 7)
+	round(panel, 14)
 	local panelStroke = outline(panel, self._theme.Border, 0.1, 1)
 	self:_bindTheme(panel, "BackgroundColor3", "Panel")
 	self:_bindTheme(panelStroke, "Color", "Border")
@@ -2616,7 +2628,7 @@ function Window:_buildColorPicker()
 		AutoButtonColor = false,
 		ZIndex = 33,
 	})
-	round(close, 4)
+	round(close, 14)
 	self:_bindTheme(close, "BackgroundColor3", "Raised")
 	self:_bindTheme(close, "TextColor3", "Text")
 
@@ -2725,7 +2737,7 @@ function Window:_buildColorPicker()
 			Text = "",
 			ZIndex = 33,
 		})
-		round(btn, 4)
+		round(btn, 8)
 		outline(btn, self._theme.Border, 0.25, 1)
 		self:_connect(btn.Activated, function()
 			if self._activeColorControl then
@@ -2742,7 +2754,7 @@ function Window:_buildColorPicker()
 		BorderSizePixel = 0,
 		ZIndex = 32,
 	})
-	round(sample, 4)
+	round(sample, 8)
 	outline(sample, self._theme.Border, 0.15, 1)
 	self._colorSample = sample
 
@@ -2760,7 +2772,7 @@ function Window:_buildColorPicker()
 		TextXAlignment = Enum.TextXAlignment.Center,
 		ZIndex = 33,
 	})
-	round(hexBox, 4)
+	round(hexBox, 8)
 	outline(hexBox, self._theme.Border, 0.25, 1)
 	self:_bindTheme(hexBox, "BackgroundColor3", "Raised")
 	self:_bindTheme(hexBox, "TextColor3", "Text")
@@ -2879,7 +2891,7 @@ function Window:_buildColorPicker()
 			TextXAlignment = Enum.TextXAlignment.Center,
 			ZIndex = 33,
 		})
-		round(box, 4)
+		round(box, 8)
 		outline(box, self._theme.Border, 0.25, 1)
 		self:_bindTheme(box, "BackgroundColor3", "Raised")
 		self:_bindTheme(box, "TextColor3", "Text")
@@ -2907,7 +2919,7 @@ function Window:_buildColorPicker()
 		Font = Enum.Font.GothamBold,
 		ZIndex = 33,
 	})
-	round(done, 4)
+	round(done, 10)
 	self:_bindTheme(done, "BackgroundColor3", "Accent")
 	self:_bindTheme(done, "TextColor3", "AccentText")
 	self:_connect(done.Activated, closePicker)
@@ -3093,8 +3105,9 @@ function Window:_installInputHandlers()
 		if not isPointerStart(input) then
 			return
 		end
-		local rightControlsStart = self._header.AbsolutePosition.X + self._header.AbsoluteSize.X - 92
-		if input.Position.X >= rightControlsStart then
+		local left = self._header.AbsolutePosition.X
+		local right = left + self._header.AbsoluteSize.X
+		if input.Position.X <= left + 84 or input.Position.X >= right - 100 then
 			return
 		end
 		self._rootDrag = {
@@ -3156,7 +3169,7 @@ function Window:_createViewport(parent, name, options, isSetting)
 		Active = true,
 		ZIndex = zIndex + 1,
 	})
-	round(viewport, 5)
+	round(viewport, 10)
 	local vpStroke = outline(viewport, self._theme.Border, 0.25, 1)
 	self:_bindTheme(viewport, "BackgroundColor3", "Panel")
 	self:_bindTheme(vpStroke, "Color", "Border")
@@ -3351,7 +3364,7 @@ function Window:ShowWelcome(options)
 			BorderSizePixel = 0,
 			ZIndex = 41,
 		})
-		round(panel, 7)
+		round(panel, 14)
 		local stroke = outline(panel, self._theme.Border, 0.1, 1)
 		self:_bindTheme(panel, "BackgroundColor3", "Panel")
 		self:_bindTheme(stroke, "Color", "Border")
@@ -3393,7 +3406,7 @@ function Window:ShowWelcome(options)
 			Font = Enum.Font.GothamBold,
 			ZIndex = 42,
 		})
-		round(continueButton, 4)
+		round(continueButton, 10)
 		self:_bindTheme(continueButton, "BackgroundColor3", "Accent")
 		self:_bindTheme(continueButton, "TextColor3", "AccentText")
 		self:_connect(continueButton.Activated, function()
@@ -3547,11 +3560,11 @@ function MonoUI.new(options)
 	local player = Players.LocalPlayer
 	assert(player, "MonoUI must be required from a LocalScript")
 
-	local initialTheme = MonoUI.Themes.Noir
+	local initialTheme = MonoUI.Themes.Graphite
 	if type(options.Theme) == "string" and MonoUI.Themes[options.Theme] then
 		initialTheme = MonoUI.Themes[options.Theme]
 	elseif type(options.Theme) == "table" then
-		local merged = shallowCopyTable(MonoUI.Themes.Noir)
+		local merged = shallowCopyTable(MonoUI.Themes.Graphite)
 		for k, v in pairs(options.Theme) do
 			merged[k] = v
 		end
@@ -3618,7 +3631,7 @@ function MonoUI.new(options)
 		Visible = options.Watermark ~= nil,
 		ZIndex = 10,
 	})
-	round(watermark, 5)
+	round(watermark, 13)
 	local wmStroke = outline(watermark, self._theme.Border, 0.15, 1)
 	self:_bindTheme(watermark, "BackgroundColor3", "Panel")
 	self:_bindTheme(wmStroke, "Color", "Border")
@@ -3664,7 +3677,7 @@ function MonoUI.new(options)
 		Active = true,
 		ZIndex = 1,
 	})
-	round(root, 7)
+	round(root, 14)
 	local rootStroke = outline(root, self._theme.Border, 0.08, 1)
 	self:_bindTheme(root, "BackgroundColor3", "Background")
 	self:_bindTheme(rootStroke, "Color", "Border")
@@ -3672,7 +3685,8 @@ function MonoUI.new(options)
 
 	local header = create("Frame", root, {
 		Name = "Topbar",
-		Size = UDim2.new(1, 0, 0, 42),
+		Size = UDim2.new(1, 0, 0, 48),
+		BackgroundTransparency = 1,
 		BackgroundColor3 = self._theme.Panel,
 		BorderSizePixel = 0,
 		Active = true,
@@ -3683,8 +3697,8 @@ function MonoUI.new(options)
 
 	local titleLabel = create("TextLabel", header, {
 		Name = "Title",
-		Position = UDim2.new(0, 14, 0, 0),
-		Size = UDim2.new(1, -112, 1, 0),
+		Position = UDim2.new(0, 92, 0, 0),
+		Size = UDim2.new(1, -196, 1, 0),
 		BackgroundTransparency = 1,
 		Text = tostring(options.Title or "MonoUI"),
 		TextColor3 = self._theme.Text,
@@ -3697,65 +3711,123 @@ function MonoUI.new(options)
 	self:_bindTheme(titleLabel, "TextColor3", "Text")
 	self._titleLabel = titleLabel
 
-	local minimize = create("TextButton", header, {
-		Name = "Minimize",
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -47, 0.5, 0),
-		Size = UDim2.fromOffset(34, 28),
-		BackgroundColor3 = self._theme.Raised,
-		BorderSizePixel = 0,
-		Text = "-",
-		TextColor3 = self._theme.Text,
-		TextSize = 18,
-		Font = Enum.Font.Gotham,
-		AutoButtonColor = false,
-		ZIndex = 3,
-	})
-	round(minimize, 4)
-	self:_bindTheme(minimize, "BackgroundColor3", "Raised")
-	self:_bindTheme(minimize, "TextColor3", "Text")
-	self:_bindHover(minimize, "Raised", "Hover")
+	local function trafficLight(name, x, color, glyph)
+		local dot = create("TextButton", header, {
+			Name = name,
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, x, 0.5, 0),
+			Size = UDim2.fromOffset(14, 14),
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+			Text = glyph,
+			TextColor3 = Color3.fromRGB(60, 40, 30),
+			TextTransparency = 1,
+			TextSize = 12,
+			Font = Enum.Font.GothamBold,
+			AutoButtonColor = false,
+			ZIndex = 3,
+		})
+		round(dot, 7)
+		self:_connect(dot.MouseEnter, function()
+			tween(dot, 0.12, { TextTransparency = 0 })
+		end)
+		self:_connect(dot.MouseLeave, function()
+			tween(dot, 0.12, { TextTransparency = 1 })
+		end)
+		return dot
+	end
+	local close = trafficLight("Close", 18, Color3.fromRGB(255, 95, 87), "×")
+	local minimize = trafficLight("Minimize", 40, Color3.fromRGB(254, 188, 46), "−")
+	local zoom = trafficLight("Zoom", 62, Color3.fromRGB(40, 200, 64), "+")
 
-	local close = create("TextButton", header, {
-		Name = "Close",
+	local zoomed = false
+	self:_connect(zoom.Activated, function()
+		zoomed = not zoomed
+		local cam = workspace.CurrentCamera
+		local vp = cam and cam.ViewportSize or viewportSize
+		local size = zoomed and UDim2.fromOffset(math.max(width, vp.X - 80), math.max(height, vp.Y - 100))
+			or UDim2.fromOffset(width, height)
+		tween(root, 0.25, { Size = size, Position = UDim2.fromScale(0.5, 0.5) }, Enum.EasingStyle.Quint)
+	end)
+
+	local pill = create("Frame", header, {
+		Name = "Toolbar",
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -8, 0.5, 0),
-		Size = UDim2.fromOffset(34, 28),
-		BackgroundColor3 = self._theme.Accent,
+		Position = UDim2.new(1, -10, 0.5, 0),
+		Size = UDim2.fromOffset(86, 30),
 		BorderSizePixel = 0,
-		Text = "X",
-		TextColor3 = self._theme.AccentText,
-		TextSize = 12,
-		Font = Enum.Font.GothamBold,
 		ZIndex = 3,
 	})
-	round(close, 4)
-	self:_bindTheme(close, "BackgroundColor3", "Accent")
-	self:_bindTheme(close, "TextColor3", "AccentText")
+	round(pill, 15)
+	self:_bindTheme(pill, "BackgroundColor3", "Raised")
+	self:_bindTheme(outline(pill, self._theme.Border, 0.3, 1), "Color", "Border")
+
+	local function toolButton(text, x)
+		local btn = create("TextButton", pill, {
+			Position = UDim2.fromOffset(x, 3),
+			Size = UDim2.fromOffset(38, 24),
+			BorderSizePixel = 0,
+			BackgroundTransparency = 1,
+			Text = text,
+			TextSize = 13,
+			Font = Enum.Font.GothamSemibold,
+			ZIndex = 4,
+		})
+		round(btn, 12)
+		self:_bindTheme(btn, "TextColor3", "Text")
+		self:_bindTheme(btn, "BackgroundColor3", "Hover")
+		self:_connect(btn.MouseEnter, function()
+			tween(btn, 0.12, { BackgroundTransparency = 0 })
+		end)
+		self:_connect(btn.MouseLeave, function()
+			tween(btn, 0.12, { BackgroundTransparency = 1 })
+		end)
+		return btn
+	end
+	local themeOrder = { "Graphite", "Noir", "Slate", "Ash", "Terminal", "Crimson" }
+	local themeIndex = table.find(themeOrder, options.Theme) or 1
+	self:_connect(toolButton("Aa", 4).Activated, function()
+		themeIndex = themeIndex % #themeOrder + 1
+		self:SetTheme(themeOrder[themeIndex])
+	end)
+	self:_connect(toolButton("•••", 44).Activated, function()
+		self:Notify({ Title = self._titleLabel.Text, Text = "MonoUI " .. MonoUI.Version })
+	end)
+
+	local headerLine = create("Frame", header, {
+		Position = UDim2.new(0, 0, 1, -1),
+		Size = UDim2.new(1, 0, 0, 1),
+		BackgroundTransparency = 0.5,
+		BorderSizePixel = 0,
+		ZIndex = 3,
+	})
+	self:_bindTheme(headerLine, "BackgroundColor3", "Border")
 
 	local body = create("Frame", root, {
 		Name = "Body",
-		Position = UDim2.new(0, 0, 0, 42),
-		Size = UDim2.new(1, 0, 1, -42),
+		Position = UDim2.new(0, 0, 0, 48),
+		Size = UDim2.new(1, 0, 1, -48),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ZIndex = 2,
 	})
 	local sidebar = create("Frame", body, {
 		Name = "Sidebar",
-		Size = UDim2.new(0, 152, 1, 0),
+		Position = UDim2.fromOffset(8, 8),
+		Size = UDim2.new(0, 140, 1, -16),
 		BackgroundColor3 = self._theme.Panel,
 		BorderSizePixel = 0,
 		ZIndex = 2,
 	})
 	self:_bindTheme(sidebar, "BackgroundColor3", "Panel")
+	round(sidebar, 12)
 
 	local divider = create("Frame", body, {
 		Name = "Divider",
 		Position = UDim2.new(0, 151, 0, 0),
 		Size = UDim2.new(0, 1, 1, 0),
 		BackgroundColor3 = self._theme.Border,
-		BackgroundTransparency = 0.2,
+		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ZIndex = 3,
 	})
@@ -3780,7 +3852,7 @@ function MonoUI.new(options)
 			ZIndex = 4,
 		})
 		create("UIPadding", searchBox, { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) })
-		round(searchBox, 4)
+		round(searchBox, 8)
 		local sStroke = outline(searchBox, self._theme.Border, 0.35, 1)
 		self:_bindTheme(searchBox, "BackgroundColor3", "Raised")
 		self:_bindTheme(searchBox, "TextColor3", "Text")
@@ -3836,7 +3908,7 @@ function MonoUI.new(options)
 		Active = true,
 		ZIndex = 8,
 	})
-	round(miniButton, 24)
+	round(miniButton, 13)
 	self:_bindTheme(miniButton, "BackgroundColor3", "Accent")
 	self:_bindTheme(miniButton, "TextColor3", "AccentText")
 	self._miniButton = miniButton
