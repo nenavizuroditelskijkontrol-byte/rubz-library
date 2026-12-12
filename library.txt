@@ -1,960 +1,1854 @@
--- Rubz UI Library v1.0
--- Чисто визуальная библиотека для создания GUI в стиле RUBZ VISUALS.
--- Не содержит игровых функций (fly, noclip, aim и т.д.) — только интерфейс.
+--[[
+MonoUI - минималистичная UI-библиотека для собственного Roblox experience.
 
-local Rubz = {}
+УСТАНОВКА В ROBLOX STUDIO
+1. Создай ModuleScript с именем MonoUI в ReplicatedStorage.
+2. Замени содержимое ModuleScript этим файлом целиком.
+3. Создай LocalScript в StarterPlayer > StarterPlayerScripts.
+4. Вызови библиотеку через require, пример использования см. ниже.
 
--- ============================================================
--- СЕРВИСЫ
--- ============================================================
+Это обычный клиентский GUI для Roblox Studio. Здесь нет executor API,
+удаленной загрузки кода, loadstring или логики ESP/чит-функций.
+LocalScript в StarterPlayerScripts не может штатно загружать такой модуль с сайта.
+В конфиге используется JSON: внутренняя копия живет только до конца сессии;
+для постоянного хранения используй собственный серверный DataStore и RemoteEvent.
+]]
+
+local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
-local CoreGui = game:GetService("CoreGui")
 
--- ============================================================
--- ТЕМА
--- ============================================================
-Rubz.Theme = {
-    BgDark       = Color3.fromRGB(14, 14, 18),
-    BgMid        = Color3.fromRGB(18, 18, 22),
-    BgSoft       = Color3.fromRGB(24, 24, 30),
-    BgHover      = Color3.fromRGB(32, 32, 40),
-    Stroke       = Color3.fromRGB(0, 255, 100),
-    StrokeDim    = Color3.fromRGB(0, 140, 60),
-    Text         = Color3.fromRGB(240, 240, 245),
-    TextDim      = Color3.fromRGB(140, 140, 155),
-    Accent       = Color3.fromRGB(0, 255, 100),
-    AccentDeep   = Color3.fromRGB(0, 170, 75),
-    Danger       = Color3.fromRGB(255, 70, 70),
-    Corner       = UDim.new(1, 0),
-    CornerSmall  = UDim.new(0, 8),
-    Fast         = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-    Smooth       = TweenInfo.new(0.32, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
-    Bounce       = TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+local MonoUI = {}
+local Window = {}
+local Tab = {}
+local Control = {}
+local ViewportHandle = {}
+
+MonoUI.__index = MonoUI
+Window.__index = Window
+Tab.__index = Tab
+Control.__index = Control
+ViewportHandle.__index = ViewportHandle
+
+local THEME = {
+	Background = Color3.fromRGB(10, 10, 10),
+	Panel = Color3.fromRGB(18, 18, 18),
+	Raised = Color3.fromRGB(29, 29, 29),
+	Border = Color3.fromRGB(76, 76, 76),
+	Text = Color3.fromRGB(245, 245, 245),
+	Muted = Color3.fromRGB(155, 155, 155),
+	Off = Color3.fromRGB(58, 58, 58),
 }
 
--- ============================================================
--- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
--- ============================================================
-function Rubz.AddCorner(parent, radius)
-    local c = Instance.new("UICorner")
-    c.CornerRadius = radius or Rubz.Theme.Corner
-    c.Parent = parent
-    return c
+local MINI_SYMBOLS = { "月", "風", "雪", "星", "森", "光", "夢", "空", "花", "雨", "火", "水", "青", "白" }
+local renderControl
+
+local function create(className, parent, properties)
+	local object = Instance.new(className)
+	for property, value in pairs(properties or {}) do
+		object[property] = value
+	end
+	object.Parent = parent
+	return object
 end
 
-function Rubz.AddStroke(parent, color, thickness, transparency)
-    local s = Instance.new("UIStroke")
-    s.Color = color or Rubz.Theme.Stroke
-    s.Thickness = thickness or 1
-    s.Transparency = transparency or 0
-    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    s.Parent = parent
-    return s
+local function round(instance, radius)
+	create("UICorner", instance, { CornerRadius = UDim.new(0, radius or 5) })
 end
 
-function Rubz.AddGradient(parent, colorTop, colorBottom, rotation)
-    local g = Instance.new("UIGradient")
-    g.Color = ColorSequence.new(colorTop, colorBottom)
-    g.Rotation = rotation or 90
-    g.Parent = parent
-    return g
+local function outline(instance, color, transparency, thickness)
+	create("UIStroke", instance, {
+		Color = color or THEME.Border,
+		Transparency = transparency or 0,
+		Thickness = thickness or 1,
+	})
 end
 
-function Rubz.AddGlow(parent, color, thickness, transparency)
-    local glow = Instance.new("Frame")
-    glow.Name = "_Glow"
-    glow.BackgroundTransparency = 1
-    glow.Size = UDim2.new(1, thickness * 2, 1, thickness * 2)
-    glow.Position = UDim2.new(0, -thickness, 0, -thickness)
-    glow.ZIndex = parent.ZIndex - 1
-    glow.Parent = parent
-    Rubz.AddCorner(glow, Rubz.Theme.Corner)
-    local s = Rubz.AddStroke(glow, color or Rubz.Theme.Stroke, thickness, transparency or 0.75)
-    return glow, s
+local function safeCall(callback, ...)
+	if type(callback) ~= "function" then
+		return
+	end
+
+	local ok, message = pcall(callback, ...)
+	if not ok then
+		warn("[MonoUI] Callback failed: " .. tostring(message))
+	end
 end
 
-function Rubz.AddShadow(parent, size, transparency)
-    local sh = Instance.new("Frame")
-    sh.Name = "_Shadow"
-    sh.BackgroundColor3 = Color3.new(0, 0, 0)
-    sh.BackgroundTransparency = transparency or 0.55
-    sh.BorderSizePixel = 0
-    sh.Size = UDim2.new(1, size or 6, 1, size or 6)
-    sh.Position = UDim2.new(0, -(size or 6) / 2, 0, -(size or 6) / 2 + 3)
-    sh.ZIndex = parent.ZIndex - 2
-    sh.Parent = parent
-    Rubz.AddCorner(sh, Rubz.Theme.Corner)
-    return sh
+local function normalizeArguments(options, callback)
+	if type(options) == "function" then
+		return {}, options
+	end
+	if type(options) ~= "table" then
+		options = {}
+	end
+	if callback == nil and type(options.Callback) == "function" then
+		callback = options.Callback
+	end
+	return options, callback
 end
 
-function Rubz.Tween(obj, info, props)
-    local t = TweenService:Create(obj, info, props)
-    t:Play()
-    return t
+local function isPointerStart(input)
+	return input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch
 end
 
-function Rubz.PlayClickRipple(button)
-    local ripple = Instance.new("Frame")
-    ripple.BackgroundColor3 = Rubz.Theme.Accent
-    ripple.BackgroundTransparency = 0.6
-    ripple.BorderSizePixel = 0
-    ripple.AnchorPoint = Vector2.new(0.5, 0.5)
-    ripple.Position = UDim2.new(0.5, 0, 0.5, 0)
-    ripple.Size = UDim2.new(0, 0, 0, 0)
-    ripple.ZIndex = button.ZIndex + 5
-    ripple.Parent = button
-    Rubz.AddCorner(ripple, Rubz.Theme.Corner)
-    local t = TweenService:Create(ripple, TweenInfo.new(0.55, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-        Size = UDim2.new(1, 40, 1, 40),
-        BackgroundTransparency = 1,
-    })
-    t:Play()
-    t.Completed:Connect(function() ripple:Destroy() end)
+local function isPointerMove(input)
+	return input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch
 end
 
--- ============================================================
--- УВЕДОМЛЕНИЯ
--- ============================================================
-local notifContainer
-
-function Rubz.EnsureNotifContainer(screenGui)
-    if notifContainer and notifContainer.Parent then return end
-    notifContainer = Instance.new("Frame")
-    notifContainer.Name = "NotifStack"
-    notifContainer.BackgroundTransparency = 1
-    notifContainer.Size = UDim2.new(0, 300, 1, -40)
-    notifContainer.Position = UDim2.new(1, -320, 0, 20)
-    notifContainer.ZIndex = 300
-    notifContainer.Parent = screenGui
-    local l = Instance.new("UIListLayout")
-    l.Padding = UDim.new(0, 8)
-    l.SortOrder = Enum.SortOrder.LayoutOrder
-    l.Parent = notifContainer
+local function nextLayoutOrder(parent)
+	local order = 0
+	for _, child in ipairs(parent:GetChildren()) do
+		if child:IsA("GuiObject") then
+			order = math.max(order, child.LayoutOrder)
+		end
+	end
+	return order + 1
 end
 
-function Rubz.PushNotification(screenGui, title, desc, color)
-    Rubz.EnsureNotifContainer(screenGui)
-    color = color or Rubz.Theme.Accent
-
-    local Notif = Instance.new("Frame")
-    Notif.Size = UDim2.new(1, 0, 0, 64)
-    Notif.BackgroundColor3 = Rubz.Theme.BgDark
-    Notif.BackgroundTransparency = 0.05
-    Notif.BorderSizePixel = 0
-    Notif.ZIndex = 301
-    Notif.Position = UDim2.new(0, 320, 0, 0)
-    Notif.Parent = notifContainer
-    Rubz.AddCorner(Notif, Rubz.Theme.CornerSmall)
-    Rubz.AddGradient(Notif, Rubz.Theme.BgSoft, Rubz.Theme.BgDark)
-    Rubz.AddStroke(Notif, color, 1, 0.2)
-    Rubz.AddShadow(Notif, 4, 0.5)
-
-    local accent = Instance.new("Frame")
-    accent.Size = UDim2.new(0, 4, 1, -12)
-    accent.Position = UDim2.new(0, 6, 0, 6)
-    accent.BackgroundColor3 = color
-    accent.BorderSizePixel = 0
-    accent.ZIndex = 302
-    accent.Parent = Notif
-    Rubz.AddCorner(accent, UDim.new(1, 0))
-
-    local dot = Instance.new("Frame")
-    dot.Size = UDim2.new(0, 10, 0, 10)
-    dot.Position = UDim2.new(0, 18, 0, 16)
-    dot.BackgroundColor3 = color
-    dot.BorderSizePixel = 0
-    dot.ZIndex = 302
-    dot.Parent = Notif
-    Rubz.AddCorner(dot, UDim.new(1, 0))
-    Rubz.AddStroke(dot, color, 4, 0.6)
-
-    local NTitle = Instance.new("TextLabel")
-    NTitle.Size = UDim2.new(1, -40, 0, 18)
-    NTitle.Position = UDim2.new(0, 36, 0, 10)
-    NTitle.BackgroundTransparency = 1
-    NTitle.Text = title
-    NTitle.TextColor3 = color
-    NTitle.TextSize = 12
-    NTitle.Font = Enum.Font.GothamBold
-    NTitle.TextXAlignment = Enum.TextXAlignment.Left
-    NTitle.ZIndex = 302
-    NTitle.Parent = Notif
-
-    local NDesc = Instance.new("TextLabel")
-    NDesc.Size = UDim2.new(1, -40, 0, 18)
-    NDesc.Position = UDim2.new(0, 36, 0, 28)
-    NDesc.BackgroundTransparency = 1
-    NDesc.Text = desc
-    NDesc.TextColor3 = Rubz.Theme.Text
-    NDesc.TextSize = 13
-    NDesc.Font = Enum.Font.Gotham
-    NDesc.TextXAlignment = Enum.TextXAlignment.Left
-    NDesc.ZIndex = 302
-    NDesc.Parent = Notif
-
-    local bar = Instance.new("Frame")
-    bar.Size = UDim2.new(1, -20, 0, 2)
-    bar.Position = UDim2.new(0, 10, 1, -6)
-    bar.BackgroundColor3 = color
-    bar.BorderSizePixel = 0
-    bar.ZIndex = 302
-    bar.Parent = Notif
-    Rubz.AddCorner(bar, UDim.new(1, 0))
-
-    Rubz.Tween(Notif, Rubz.Theme.Smooth, {Position = UDim2.new(0, 0, 0, 0)})
-    Rubz.Tween(bar, TweenInfo.new(3, Enum.EasingStyle.Linear), {Size = UDim2.new(0, 0, 0, 2), BackgroundTransparency = 0.4})
-
-    task.delay(3, function()
-        Rubz.Tween(Notif, Rubz.Theme.Smooth, {Position = UDim2.new(0, 320, 0, 0)})
-        task.wait(0.4)
-        Notif:Destroy()
-    end)
+local function makeScroll(parent, properties)
+	local scroll = create("ScrollingFrame", parent, properties)
+	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	scroll.ScrollBarThickness = 4
+	scroll.ScrollingDirection = Enum.ScrollingDirection.Y
+	create("UIPadding", scroll, {
+		PaddingTop = UDim.new(0, 8),
+		PaddingBottom = UDim.new(0, 10),
+		PaddingLeft = UDim.new(0, 8),
+		PaddingRight = UDim.new(0, 8),
+	})
+	create("UIListLayout", scroll, {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Padding = UDim.new(0, 5),
+	})
+	return scroll
 end
 
--- ============================================================
--- ГЛАВНОЕ ОКНО
--- ============================================================
-function Rubz.CreateWindow(options)
-    options = options or {}
-    local title = options.Title or "RUBZ VISUALS"
-    local logoId = options.Logo or "rbxassetid://117494005094898"
-    local size = options.Size or UDim2.new(0, 380, 0, 420)
-    local icon = options.Icon or "rbxassetid://117494005094898"
-
-    if CoreGui:FindFirstChild("RUBZ_VISUALS") then
-        CoreGui.RUBZ_VISUALS:Destroy()
-    end
-
-    local ScreenGui = Instance.new("ScreenGui")
-    ScreenGui.Name = "RUBZ_VISUALS"
-    ScreenGui.ResetOnSpawn = false
-    ScreenGui.IgnoreGuiInset = true
-    ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    ScreenGui.Parent = CoreGui
-
-    local MainFrame = Instance.new("Frame")
-    MainFrame.Name = "MainFrame"
-    MainFrame.Size = size
-    MainFrame.Position = UDim2.new(0.5, -size.X.Offset / 2, 0.5, -size.Y.Offset / 2)
-    MainFrame.BackgroundTransparency = 1
-    MainFrame.Active = false
-    MainFrame.Parent = ScreenGui
-
-    local TopBar = Instance.new("Frame")
-    TopBar.Size = UDim2.new(1, 0, 0, 48)
-    TopBar.BackgroundColor3 = Rubz.Theme.BgMid
-    TopBar.BorderSizePixel = 0
-    TopBar.Active = true
-    TopBar.Parent = MainFrame
-    Rubz.AddCorner(TopBar)
-    Rubz.AddGradient(TopBar, Rubz.Theme.BgSoft, Rubz.Theme.BgDark)
-    Rubz.AddStroke(TopBar, Rubz.Theme.Accent, 1, 0.15)
-    Rubz.AddShadow(TopBar, 8, 0.55)
-    Rubz.AddGlow(TopBar, Rubz.Theme.Accent, 3, 0.82)
-
-    -- Перетаскивание
-    local draggingMain = false
-    local mainDragStart, mainStartPos
-    TopBar.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then
-            draggingMain = true
-            mainDragStart = input.Position
-            mainStartPos = MainFrame.Position
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(input)
-        if draggingMain and input.UserInputType == Enum.UserInputType.MouseMovement then
-            local delta = input.Position - mainDragStart
-            MainFrame.Position = UDim2.new(mainStartPos.X.Scale, mainStartPos.X.Offset + delta.X, mainStartPos.Y.Scale, mainStartPos.Y.Offset + delta.Y)
-        end
-    end)
-    UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then draggingMain = false end
-    end)
-
-    local GuiIcon = Instance.new("ImageLabel")
-    GuiIcon.Size = UDim2.new(0, 32, 0, 32)
-    GuiIcon.Position = UDim2.new(0, 12, 0.5, -16)
-    GuiIcon.BackgroundTransparency = 1
-    GuiIcon.Image = icon
-    GuiIcon.ZIndex = 3
-    GuiIcon.Parent = TopBar
-
-    local Logo = Instance.new("TextLabel")
-    Logo.Size = UDim2.new(0.7, 0, 1, 0)
-    Logo.Position = UDim2.new(0.15, 0, 0, 0)
-    Logo.BackgroundTransparency = 1
-    Logo.Text = title
-    Logo.TextColor3 = Rubz.Theme.Text
-    Logo.TextSize = 20
-    Logo.Font = Enum.Font.GothamBold
-    Logo.TextXAlignment = Enum.TextXAlignment.Center
-    Logo.ZIndex = 2
-    Logo.Parent = TopBar
-    local logoGradient = Rubz.AddGradient(Logo, Color3.fromRGB(0, 255, 100), Color3.fromRGB(255, 255, 255))
-    logoGradient.Rotation = 0
-
-    task.spawn(function()
-        while Logo.Parent do
-            Rubz.Tween(logoGradient, TweenInfo.new(2.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Offset = Vector2.new(1, 0)})
-            task.wait(2.4)
-            logoGradient.Offset = Vector2.new(-1, 0)
-        end
-    end)
-
-    local CloseButton = Instance.new("TextButton")
-    CloseButton.Size = UDim2.new(0, 30, 0, 30)
-    CloseButton.Position = UDim2.new(1, -42, 0.5, -15)
-    CloseButton.BackgroundColor3 = Rubz.Theme.BgSoft
-    CloseButton.Text = "✕"
-    CloseButton.TextColor3 = Rubz.Theme.Text
-    CloseButton.TextSize = 14
-    CloseButton.Font = Enum.Font.GothamBold
-    CloseButton.AutoButtonColor = false
-    CloseButton.ZIndex = 3
-    CloseButton.Parent = TopBar
-    Rubz.AddCorner(CloseButton)
-    local cbStroke = Rubz.AddStroke(CloseButton, Rubz.Theme.Accent, 1, 0.3)
-    CloseButton.MouseEnter:Connect(function()
-        Rubz.Tween(CloseButton, Rubz.Theme.Fast, {BackgroundColor3 = Rubz.Theme.Danger, TextColor3 = Color3.new(1, 1, 1), Rotation = 90})
-        cbStroke.Color = Rubz.Theme.Danger
-    end)
-    CloseButton.MouseLeave:Connect(function()
-        Rubz.Tween(CloseButton, Rubz.Theme.Fast, {BackgroundColor3 = Rubz.Theme.BgSoft, TextColor3 = Rubz.Theme.Text, Rotation = 0})
-        cbStroke.Color = Rubz.Theme.Accent
-    end)
-
-    local TabsFrame = Instance.new("Frame")
-    TabsFrame.Size = UDim2.new(1, -20, 0, 38)
-    TabsFrame.Position = UDim2.new(0, 10, 0, 58)
-    TabsFrame.BackgroundTransparency = 1
-    TabsFrame.Parent = MainFrame
-
-    local TabsLayout = Instance.new("UIListLayout")
-    TabsLayout.FillDirection = Enum.FillDirection.Horizontal
-    TabsLayout.Padding = UDim.new(0, 8)
-    TabsLayout.SortOrder = Enum.SortOrder.LayoutOrder
-    TabsLayout.Parent = TabsFrame
-
-    local SlidePanel = Instance.new("Frame")
-    SlidePanel.Size = UDim2.new(0, 380, 0, 500)
-    SlidePanel.Position = UDim2.new(0.5, -190, 1, 20)
-    SlidePanel.BackgroundTransparency = 1
-    SlidePanel.Active = false
-    SlidePanel.ZIndex = 50
-    SlidePanel.Parent = ScreenGui
-
-    local SlideHeader = Instance.new("Frame")
-    SlideHeader.Size = UDim2.new(1, 0, 0, 48)
-    SlideHeader.BackgroundColor3 = Rubz.Theme.BgMid
-    SlideHeader.BorderSizePixel = 0
-    SlideHeader.Active = true
-    SlideHeader.ZIndex = 51
-    SlideHeader.Parent = SlidePanel
-    Rubz.AddCorner(SlideHeader)
-    Rubz.AddGradient(SlideHeader, Rubz.Theme.BgSoft, Rubz.Theme.BgDark)
-    Rubz.AddStroke(SlideHeader, Rubz.Theme.Accent, 1, 0.15)
-    Rubz.AddShadow(SlideHeader, 8, 0.55)
-    Rubz.AddGlow(SlideHeader, Rubz.Theme.Accent, 3, 0.82)
-
-    local SlideIcon = Instance.new("ImageLabel")
-    SlideIcon.Size = UDim2.new(0, 26, 0, 26)
-    SlideIcon.Position = UDim2.new(0, 14, 0.5, -13)
-    SlideIcon.BackgroundTransparency = 1
-    SlideIcon.Image = ""
-    SlideIcon.ScaleType = Enum.ScaleType.Fit
-    SlideIcon.ZIndex = 52
-    SlideIcon.Parent = SlideHeader
-
-    local SlideTitle = Instance.new("TextLabel")
-    SlideTitle.Size = UDim2.new(1, -70, 1, 0)
-    SlideTitle.Position = UDim2.new(0, 48, 0, 0)
-    SlideTitle.BackgroundTransparency = 1
-    SlideTitle.Text = "TAB"
-    SlideTitle.TextColor3 = Rubz.Theme.Text
-    SlideTitle.TextSize = 18
-    SlideTitle.Font = Enum.Font.GothamBold
-    SlideTitle.TextXAlignment = Enum.TextXAlignment.Left
-    SlideTitle.ZIndex = 52
-    SlideTitle.Parent = SlideHeader
-
-    local SlideContent = Instance.new("Frame")
-    SlideContent.Size = UDim2.new(1, -20, 1, -60)
-    SlideContent.Position = UDim2.new(0, 10, 0, 56)
-    SlideContent.BackgroundTransparency = 1
-    SlideContent.ZIndex = 51
-    SlideContent.Parent = SlidePanel
-    local SCL = Instance.new("UIListLayout")
-    SCL.Padding = UDim.new(0, 10)
-    SCL.SortOrder = Enum.SortOrder.LayoutOrder
-    SCL.FillDirection = Enum.FillDirection.Vertical
-    SCL.Parent = SlideContent
-
-    local FunctionButtonsRow1 = Instance.new("Frame")
-    FunctionButtonsRow1.Size = UDim2.new(1, 0, 0, 34)
-    FunctionButtonsRow1.BackgroundTransparency = 1
-    FunctionButtonsRow1.ZIndex = 52
-    FunctionButtonsRow1.LayoutOrder = 0
-    FunctionButtonsRow1.Parent = SlideContent
-    local FBL1 = Instance.new("UIListLayout")
-    FBL1.FillDirection = Enum.FillDirection.Horizontal
-    FBL1.Padding = UDim.new(0, 8)
-    FBL1.SortOrder = Enum.SortOrder.LayoutOrder
-    FBL1.Parent = FunctionButtonsRow1
-
-    local FunctionButtonsRow2 = Instance.new("Frame")
-    FunctionButtonsRow2.Size = UDim2.new(1, 0, 0, 34)
-    FunctionButtonsRow2.BackgroundTransparency = 1
-    FunctionButtonsRow2.ZIndex = 52
-    FunctionButtonsRow2.LayoutOrder = 1
-    FunctionButtonsRow2.Parent = SlideContent
-    local FBL2 = Instance.new("UIListLayout")
-    FBL2.FillDirection = Enum.FillDirection.Horizontal
-    FBL2.Padding = UDim.new(0, 8)
-    FBL2.SortOrder = Enum.SortOrder.LayoutOrder
-    FBL2.Parent = FunctionButtonsRow2
-
-    local SettingsContainer = Instance.new("Frame")
-    SettingsContainer.Size = UDim2.new(1, 0, 0, 0)
-    SettingsContainer.AutomaticSize = Enum.AutomaticSize.Y
-    SettingsContainer.BackgroundTransparency = 1
-    SettingsContainer.Visible = false
-    SettingsContainer.ZIndex = 54
-    SettingsContainer.LayoutOrder = 2
-    SettingsContainer.Parent = SlideContent
-    local SCLst = Instance.new("UIListLayout")
-    SCLst.Padding = UDim.new(0, 4)
-    SCLst.SortOrder = Enum.SortOrder.LayoutOrder
-    SCLst.Parent = SettingsContainer
-
-    Rubz.Window = {
-        ScreenGui = ScreenGui,
-        MainFrame = MainFrame,
-        TopBar = TopBar,
-        TabsFrame = TabsFrame,
-        SlidePanel = SlidePanel,
-        SlideHeader = SlideHeader,
-        SlideTitle = SlideTitle,
-        SlideIcon = SlideIcon,
-        SlideContent = SlideContent,
-        FunctionButtonsRow1 = FunctionButtonsRow1,
-        FunctionButtonsRow2 = FunctionButtonsRow2,
-        SettingsContainer = SettingsContainer,
-        CloseButton = CloseButton,
-        Logo = Logo,
-        GuiIcon = GuiIcon,
-    }
-
-    CloseButton.MouseButton1Click:Connect(function()
-        ScreenGui:Destroy()
-    end)
-
-    return Rubz.Window
+function Window:_connect(signal, callback)
+	local connection = signal:Connect(callback)
+	table.insert(self._connections, connection)
+	return connection
 end
 
--- ============================================================
--- ВКЛАДКИ
--- ============================================================
-function Rubz.CreateTab(tabName, iconId)
-    local TabsFrame = Rubz.Window.TabsFrame
-    local b = Instance.new("TextButton")
-    b.Name = "Tab_" .. tabName
-    b.Size = UDim2.new(0, 38, 1, 0)
-    b.BackgroundColor3 = Rubz.Theme.BgMid
-    b.Text = ""
-    b.AutoButtonColor = false
-    b.Parent = TabsFrame
-    Rubz.AddCorner(b)
-    Rubz.AddGradient(b, Rubz.Theme.BgSoft, Rubz.Theme.BgDark)
-    local s = Rubz.AddStroke(b, Rubz.Theme.StrokeDim, 1, 0.4)
+function Window:_makeKey(scope, name, requestedKey)
+	if requestedKey ~= nil and tostring(requestedKey) ~= "" then
+		local key = tostring(requestedKey)
+		assert(self._controlsByKey[key] == nil, "MonoUI: duplicate control Key: " .. key)
+		return key
+	end
 
-    local indicator = Instance.new("Frame")
-    indicator.Name = "_TabGlow"
-    indicator.Size = UDim2.new(0, 14, 0, 3)
-    indicator.Position = UDim2.new(0.5, -7, 1, -4)
-    indicator.BackgroundColor3 = Rubz.Theme.Accent
-    indicator.BorderSizePixel = 0
-    indicator.Visible = false
-    indicator.ZIndex = 5
-    indicator.Parent = b
-    Rubz.AddCorner(indicator, UDim.new(1, 0))
-
-    local icn = Instance.new("ImageLabel")
-    icn.Size = UDim2.new(0, 22, 0, 22)
-    icn.Position = UDim2.new(0.5, -11, 0.5, -11)
-    icn.BackgroundTransparency = 1
-    icn.Image = iconId or "rbxassetid://78134819718605"
-    icn.ScaleType = Enum.ScaleType.Fit
-    icn.ZIndex = 3
-    icn.Parent = b
-
-    b.MouseEnter:Connect(function()
-        if Rubz.ActiveTab ~= tabName then
-            Rubz.Tween(b, Rubz.Theme.Fast, {BackgroundColor3 = Rubz.Theme.BgHover})
-            s.Color = Rubz.Theme.Accent
-            s.Transparency = 0
-        end
-    end)
-    b.MouseLeave:Connect(function()
-        if Rubz.ActiveTab ~= tabName then
-            Rubz.Tween(b, Rubz.Theme.Fast, {BackgroundColor3 = Rubz.Theme.BgMid})
-            s.Color = Rubz.Theme.StrokeDim
-            s.Transparency = 0.4
-        end
-    end)
-
-    b.MouseButton1Click:Connect(function()
-        Rubz.PlayClickRipple(b)
-        if Rubz.ActiveTab == tabName and Rubz.IsPanelOpen then
-            Rubz.ClosePanel()
-        else
-            Rubz.OpenPanel(tabName, iconId)
-        end
-    end)
-
-    Rubz.TabButtons = Rubz.TabButtons or {}
-    table.insert(Rubz.TabButtons, b)
-    return b
+	self._serial += 1
+	local key = tostring(scope) .. "/" .. tostring(name) .. "/" .. tostring(self._serial)
+	assert(self._controlsByKey[key] == nil, "MonoUI: duplicate generated control Key")
+	return key
 end
 
--- ============================================================
--- ОТКРЫТИЕ / ЗАКРЫТИЕ ПАНЕЛИ
--- ============================================================
-function Rubz.OpenPanel(tabName, iconId)
-    Rubz.ClearSlideContent()
-    Rubz.Window.SlideTitle.Text = string.upper(tabName)
-    if iconId then Rubz.Window.SlideIcon.Image = iconId end
-    Rubz.ActiveTab = tabName
-    Rubz.IsPanelOpen = true
-    Rubz.Window.SlidePanel.Position = UDim2.new(0.5, -190, 1, 20)
-    Rubz.Tween(Rubz.Window.SlidePanel, Rubz.Theme.Smooth, {Position = UDim2.new(0.5, -190, 1, -500)})
-    for _, btn in ipairs(Rubz.TabButtons) do
-        local isThis = btn.Name == "Tab_" .. tabName
-        Rubz.Tween(btn, Rubz.Theme.Fast, {BackgroundColor3 = isThis and Rubz.Theme.AccentDeep or Rubz.Theme.BgMid})
-        local glow = btn:FindFirstChild("_TabGlow")
-        if glow then glow.Visible = isThis end
-    end
+function Window:_createControl(kind, name, options, callback, scope, parent, isSetting)
+	options, callback = normalizeArguments(options, callback)
+	assert(not self._destroyed, "MonoUI: cannot add controls to a closed window")
+
+	local defaultValue = options.Default
+	if kind == "toggle" then
+		defaultValue = defaultValue == true
+	elseif kind == "textbox" then
+		defaultValue = defaultValue == nil and "" or tostring(defaultValue)
+	elseif kind == "color" then
+		if typeof(defaultValue) ~= "Color3" then
+			defaultValue = Color3.fromRGB(255, 255, 255)
+		end
+	end
+
+	local key = self:_makeKey(scope, name, options.Key)
+	local control = setmetatable({
+		_window = self,
+		_kind = kind,
+		_name = tostring(name or kind),
+		_key = key,
+		_value = defaultValue,
+		_callback = callback,
+		_options = options,
+		_settings = {},
+		_hasSettings = options.Settings == true,
+		_applyUI = nil,
+		_gearButton = nil,
+		_row = nil,
+	}, Control)
+
+	self._controlsByKey[key] = control
+	table.insert(self._controlOrder, control)
+
+	if parent then
+		renderControl(control, parent, isSetting)
+	end
+
+	if kind == "toggle" and control._value and options.FireOnCreate ~= false then
+		safeCall(callback, control._value, control)
+	end
+
+	return control
 end
 
-function Rubz.ClosePanel()
-    Rubz.IsPanelOpen = false
-    Rubz.ActiveTab = nil
-    Rubz.Tween(Rubz.Window.SlidePanel, Rubz.Theme.Smooth, {Position = UDim2.new(0.5, -190, 1, 20)})
-    for _, btn in ipairs(Rubz.TabButtons) do
-        Rubz.Tween(btn, Rubz.Theme.Fast, {BackgroundColor3 = Rubz.Theme.BgMid})
-        local glow = btn:FindFirstChild("_TabGlow")
-        if glow then glow.Visible = false end
-    end
+function Control:Get()
+	return self._value
 end
 
-function Rubz.ClearSlideContent()
-    Rubz.CurrentOpenSettings = nil
-    Rubz.CurrentOpenButton = nil
-    Rubz.Window.SettingsContainer.Visible = false
-    for _, ch in ipairs(Rubz.Window.SettingsContainer:GetChildren()) do
-        if ch:IsA("TextButton") or ch:IsA("Frame") or ch:IsA("TextBox") then ch:Destroy() end
-    end
-    for _, ch in ipairs(Rubz.Window.FunctionButtonsRow1:GetChildren()) do
-        if ch:IsA("TextButton") then ch:Destroy() end
-    end
-    for _, ch in ipairs(Rubz.Window.FunctionButtonsRow2:GetChildren()) do
-        if ch:IsA("TextButton") then ch:Destroy() end
-    end
+function Control:Set(value, silent)
+	if self._window._destroyed then
+		return false
+	end
+
+	local nextValue
+	if self._kind == "toggle" then
+		nextValue = value == true
+	elseif self._kind == "textbox" then
+		nextValue = value == nil and "" or tostring(value)
+	elseif self._kind == "color" then
+		if typeof(value) ~= "Color3" then
+			return false
+		end
+		nextValue = value
+	else
+		return false
+	end
+
+	local changed = nextValue ~= self._value
+	self._value = nextValue
+	if self._applyUI then
+		self._applyUI(nextValue)
+	end
+	if self._kind == "color" and self._window._activeColorControl == self then
+		self._window:_syncColorPicker(nextValue)
+	end
+	if changed and not silent then
+		safeCall(self._callback, nextValue, self)
+	end
+	return true
 end
 
--- ============================================================
--- КНОПКА-ФУНКЦИЯ (с настройками)
--- ============================================================
-function Rubz.CreateFunctionButton(funcData)
-    local parent = funcData.row == 2 and Rubz.Window.FunctionButtonsRow2 or Rubz.Window.FunctionButtonsRow1
-    local b = Instance.new("TextButton")
-    b.AutomaticSize = Enum.AutomaticSize.X
-    b.Size = UDim2.new(0, 0, 1, 0)
-    b.BackgroundColor3 = funcData.state and Rubz.Theme.AccentDeep or Rubz.Theme.BgMid
-    b.Text = funcData.name
-    b.TextColor3 = Rubz.Theme.Text
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 12
-    b.AutoButtonColor = false
-    b.ZIndex = 52
-    b.Parent = parent
-    b.ClipsDescendants = true
-    b:SetAttribute("FuncState", funcData.state or false)
-    Rubz.AddCorner(b)
-    local s = Rubz.AddStroke(b, Rubz.Theme.StrokeDim, 1, 0.4)
-    local p = Instance.new("UIPadding")
-    p.PaddingLeft = UDim.new(0, 14)
-    p.PaddingRight = UDim.new(0, 14)
-    p.Parent = b
-
-    b.MouseEnter:Connect(function()
-        if Rubz.CurrentOpenButton ~= b then
-            Rubz.Tween(b, Rubz.Theme.Fast, {BackgroundColor3 = funcData.state and Rubz.Theme.Accent or Rubz.Theme.BgHover})
-            s.Color = Rubz.Theme.Accent
-            s.Transparency = 0
-        end
-    end)
-    b.MouseLeave:Connect(function()
-        if Rubz.CurrentOpenButton ~= b then
-            Rubz.Tween(b, Rubz.Theme.Fast, {BackgroundColor3 = funcData.state and Rubz.Theme.AccentDeep or Rubz.Theme.BgMid})
-            s.Color = Rubz.Theme.StrokeDim
-            s.Transparency = 0.4
-        end
-    end)
-    b.MouseButton1Click:Connect(function()
-        Rubz.PlayClickRipple(b)
-        if funcData.onToggle then
-            local ns = not funcData.state
-            funcData.state = ns
-            b:SetAttribute("FuncState", ns)
-            funcData.onToggle(ns)
-        end
-        if Rubz.CurrentOpenButton == b then
-            Rubz.CloseCurrentSettings()
-        else
-            Rubz.CloseCurrentSettings()
-            if funcData.settings and #funcData.settings > 0 then
-                local panel = Rubz.CreateSettingsPanel(Rubz.Window.SettingsContainer, funcData)
-                Rubz.Window.SettingsContainer.Visible = true
-                Rubz.CurrentOpenSettings = panel
-                Rubz.CurrentOpenButton = b
-                s.Color = Rubz.Theme.Accent
-                s.Transparency = 0
-                Rubz.Tween(b, Rubz.Theme.Fast, {BackgroundColor3 = Rubz.Theme.AccentDeep})
-                return
-            end
-        end
-        Rubz.Tween(b, Rubz.Theme.Fast, {BackgroundColor3 = funcData.state and Rubz.Theme.AccentDeep or Rubz.Theme.BgMid})
-        s.Color = Rubz.Theme.StrokeDim
-        s.Transparency = 0.4
-    end)
-    return b
+function Control:_serialize()
+	if self._kind == "color" then
+		return {
+			r = math.floor(self._value.R * 255 + 0.5),
+			g = math.floor(self._value.G * 255 + 0.5),
+			b = math.floor(self._value.B * 255 + 0.5),
+		}
+	end
+	return self._value
 end
 
-function Rubz.CloseCurrentSettings()
-    if Rubz.CurrentOpenSettings then
-        local old = Rubz.CurrentOpenSettings
-        Rubz.Tween(old, Rubz.Theme.Fast, {BackgroundTransparency = 1})
-        task.delay(0.15, function() if old then old:Destroy() end end)
-        Rubz.CurrentOpenSettings = nil
-    end
-    if Rubz.CurrentOpenButton then
-        local state = Rubz.CurrentOpenButton:GetAttribute("FuncState")
-        Rubz.Tween(Rubz.CurrentOpenButton, Rubz.Theme.Fast, {BackgroundColor3 = state and Rubz.Theme.AccentDeep or Rubz.Theme.BgMid})
-        Rubz.CurrentOpenButton = nil
-    end
-    Rubz.Window.SettingsContainer.Visible = false
+function Control:_deserialize(value)
+	if self._kind == "toggle" then
+		return value == true
+	elseif self._kind == "textbox" then
+		return value == nil and "" or tostring(value)
+	elseif self._kind == "color" then
+		if type(value) ~= "table" then
+			error("expected an RGB table")
+		end
+		local r = math.clamp(math.floor(tonumber(value.r) or 255), 0, 255)
+		local g = math.clamp(math.floor(tonumber(value.g) or 255), 0, 255)
+		local b = math.clamp(math.floor(tonumber(value.b) or 255), 0, 255)
+		return Color3.fromRGB(r, g, b)
+	end
+	return nil
 end
 
--- ============================================================
--- ПОСТРОИТЕЛИ НАСТРОЕК
--- ============================================================
-function Rubz.CreateSettingsPanel(parent, funcData)
-    local sf = Instance.new("Frame")
-    sf.Size = UDim2.new(1, 0, 0, 0)
-    sf.AutomaticSize = Enum.AutomaticSize.Y
-    sf.BackgroundTransparency = 1
-    sf.ZIndex = 55
-    sf.Parent = parent
-    local sfl = Instance.new("UIListLayout")
-    sfl.Padding = UDim.new(0, 6)
-    sfl.Parent = sf
-    if funcData.settings then
-        for _, s in ipairs(funcData.settings) do
-            if s.type == "slider" then
-                Rubz.CreateSlider(sf, s.name, s.min, s.max, s.default, s.callback)
-            elseif s.type == "dropdown" then
-                Rubz.CreateDropdown(sf, s.name, s.options, s.default, s.callback)
-            elseif s.type == "button" then
-                Rubz.CreateButton(sf, s.name, s.callback)
-            elseif s.type == "textbox" then
-                Rubz.CreateTextBox(sf, s.placeholder, s.callback)
-            end
-        end
-    end
-    return sf
+function Window:_addSettingControl(owner, kind, name, options, callback)
+	assert(owner._kind == "toggle", "MonoUI: settings can be attached to a toggle")
+	local control = self:_createControl(kind, name, options, callback, owner._key .. "/settings", nil, true)
+	table.insert(owner._settings, { Kind = "control", Control = control })
+	owner._hasSettings = true
+	if owner._gearButton then
+		owner._gearButton.Visible = true
+	end
+	return control
 end
 
-function Rubz.CreateSlider(parent, labelText, minVal, maxVal, defaultVal, callback)
-    local c = Instance.new("Frame")
-    c.Size = UDim2.new(1, 0, 0, 52)
-    c.BackgroundTransparency = 1
-    c.Parent = parent
-
-    local l = Instance.new("TextLabel")
-    l.Size = UDim2.new(1, -70, 0, 16)
-    l.BackgroundTransparency = 1
-    l.Text = labelText
-    l.TextColor3 = Rubz.Theme.Text
-    l.TextSize = 13
-    l.Font = Enum.Font.Gotham
-    l.TextXAlignment = Enum.TextXAlignment.Left
-    l.ZIndex = 62
-    l.Parent = c
-
-    local valLabel = Instance.new("TextLabel")
-    valLabel.Size = UDim2.new(0, 60, 0, 16)
-    valLabel.Position = UDim2.new(1, -60, 0, 0)
-    valLabel.BackgroundTransparency = 1
-    valLabel.Text = tostring(defaultVal)
-    valLabel.TextColor3 = Rubz.Theme.Accent
-    valLabel.TextSize = 13
-    valLabel.Font = Enum.Font.GothamBold
-    valLabel.TextXAlignment = Enum.TextXAlignment.Right
-    valLabel.ZIndex = 62
-    valLabel.Parent = c
-
-    local t = Instance.new("Frame")
-    t.Size = UDim2.new(1, 0, 0, 6)
-    t.Position = UDim2.new(0, 0, 0, 30)
-    t.BackgroundColor3 = Rubz.Theme.BgSoft
-    t.BorderSizePixel = 0
-    t.ZIndex = 62
-    t.Parent = c
-    Rubz.AddCorner(t)
-    local tStroke = Rubz.AddStroke(t, Rubz.Theme.StrokeDim, 1, 0.5)
-
-    local f = Instance.new("Frame")
-    f.Size = UDim2.new(0, 0, 1, 0)
-    f.BackgroundColor3 = Rubz.Theme.Accent
-    f.BorderSizePixel = 0
-    f.ZIndex = 63
-    f.Parent = t
-    Rubz.AddCorner(f)
-    Rubz.AddGradient(f, Rubz.Theme.Accent, Rubz.Theme.AccentDeep, 0)
-
-    local k = Instance.new("Frame")
-    k.Size = UDim2.new(0, 14, 0, 14)
-    k.Position = UDim2.new(0, 0, 0.5, -7)
-    k.AnchorPoint = Vector2.new(0.5, 0)
-    k.BackgroundColor3 = Color3.new(1, 1, 1)
-    k.BorderSizePixel = 0
-    k.ZIndex = 64
-    k.Parent = t
-    Rubz.AddCorner(k)
-    Rubz.AddStroke(k, Rubz.Theme.Accent, 2, 0)
-
-    local drag = false
-    local function update(x)
-        local r = math.clamp((x - t.AbsolutePosition.X) / t.AbsoluteSize.X, 0, 1)
-        local v = minVal + (maxVal - minVal) * r
-        v = math.floor(v * 10 + 0.5) / 10
-        f.Size = UDim2.new(r, 0, 1, 0)
-        k.Position = UDim2.new(r, 0, 0.5, -7)
-        valLabel.Text = tostring(v)
-        if callback then callback(v) end
-    end
-    local dr = (defaultVal - minVal) / (maxVal - minVal)
-    f.Size = UDim2.new(dr, 0, 1, 0)
-    k.Position = UDim2.new(dr, 0, 0.5, -7)
-
-    t.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then
-            drag = true
-            Rubz.Tween(tStroke, Rubz.Theme.Fast, {Color = Rubz.Theme.Accent, Transparency = 0})
-            Rubz.Tween(k, Rubz.Theme.Fast, {Size = UDim2.new(0, 18, 0, 18)})
-            update(input.Position.X)
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(input)
-        if drag and input.UserInputType == Enum.UserInputType.MouseMovement then
-            update(input.Position.X)
-        end
-    end)
-    UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 and drag then
-            drag = false
-            Rubz.Tween(tStroke, Rubz.Theme.Fast, {Color = Rubz.Theme.StrokeDim, Transparency = 0.5})
-            Rubz.Tween(k, Rubz.Theme.Fast, {Size = UDim2.new(0, 14, 0, 14)})
-        end
-    end)
+function Control:AddTextBox(name, options, callback)
+	return self._window:_addSettingControl(self, "textbox", name, options, callback)
 end
 
-function Rubz.CreateDropdown(parent, labelText, options, defaultVal, callback)
-    local c = Instance.new("Frame")
-    c.Size = UDim2.new(1, 0, 0, 70)
-    c.BackgroundTransparency = 1
-    c.Parent = parent
-
-    local l = Instance.new("TextLabel")
-    l.Size = UDim2.new(1, 0, 0, 16)
-    l.BackgroundTransparency = 1
-    l.Text = labelText
-    l.TextColor3 = Rubz.Theme.Text
-    l.TextSize = 13
-    l.Font = Enum.Font.Gotham
-    l.TextXAlignment = Enum.TextXAlignment.Left
-    l.ZIndex = 62
-    l.Parent = c
-
-    local sb = Instance.new("TextButton")
-    sb.Size = UDim2.new(1, 0, 0, 30)
-    sb.Position = UDim2.new(0, 0, 0, 20)
-    sb.BackgroundColor3 = Rubz.Theme.BgMid
-    sb.Text = defaultVal
-    sb.TextColor3 = Rubz.Theme.Text
-    sb.TextSize = 13
-    sb.Font = Enum.Font.Gotham
-    sb.AutoButtonColor = false
-    sb.ZIndex = 62
-    sb.Parent = c
-    Rubz.AddCorner(sb)
-    local sss = Rubz.AddStroke(sb, Rubz.Theme.StrokeDim, 1, 0.4)
-    local sbp = Instance.new("UIPadding")
-    sbp.PaddingLeft = UDim.new(0, 12)
-    sbp.PaddingRight = UDim.new(0, 30)
-    sbp.Parent = sb
-
-    local arrow = Instance.new("TextLabel")
-    arrow.Size = UDim2.new(0, 20, 1, 0)
-    arrow.Position = UDim2.new(1, -24, 0, 0)
-    arrow.BackgroundTransparency = 1
-    arrow.Text = "▾"
-    arrow.TextColor3 = Rubz.Theme.Accent
-    arrow.TextSize = 12
-    arrow.Font = Enum.Font.GothamBold
-    arrow.ZIndex = 63
-    arrow.Parent = sb
-
-    sb.MouseEnter:Connect(function()
-        Rubz.Tween(sb, Rubz.Theme.Fast, {BackgroundColor3 = Rubz.Theme.BgHover})
-        sss.Color = Rubz.Theme.Accent
-        sss.Transparency = 0
-    end)
-    sb.MouseLeave:Connect(function()
-        Rubz.Tween(sb, Rubz.Theme.Fast, {BackgroundColor3 = Rubz.Theme.BgMid})
-        sss.Color = Rubz.Theme.StrokeDim
-        sss.Transparency = 0.4
-    end)
-
-    local ex = false
-    local of = Instance.new("Frame")
-    of.Size = UDim2.new(1, 0, 0, #options * 28 + 8)
-    of.Position = UDim2.new(0, 0, 0, 52)
-    of.BackgroundColor3 = Rubz.Theme.BgMid
-    of.BorderSizePixel = 0
-    of.Visible = false
-    of.ZIndex = 70
-    of.Parent = c
-    of.BackgroundTransparency = 1
-    Rubz.AddCorner(of, Rubz.Theme.CornerSmall)
-    Rubz.AddStroke(of, Rubz.Theme.Accent, 1, 0.2)
-    local ofpad = Instance.new("UIPadding")
-    ofpad.PaddingTop = UDim.new(0, 4)
-    ofpad.PaddingBottom = UDim.new(0, 4)
-    ofpad.Parent = of
-    local ofl = Instance.new("UIListLayout")
-    ofl.Padding = UDim.new(0, 2)
-    ofl.Parent = of
-
-    for _, opt in ipairs(options) do
-        local ob = Instance.new("TextButton")
-        ob.Size = UDim2.new(1, -8, 0, 24)
-        ob.Position = UDim2.new(0, 4, 0, 0)
-        ob.BackgroundColor3 = Rubz.Theme.BgSoft
-        ob.Text = opt
-        ob.TextColor3 = Rubz.Theme.Text
-        ob.TextSize = 12
-        ob.Font = Enum.Font.Gotham
-        ob.AutoButtonColor = false
-        ob.ZIndex = 71
-        ob.Parent = of
-        Rubz.AddCorner(ob)
-        ob.MouseEnter:Connect(function()
-            Rubz.Tween(ob, Rubz.Theme.Fast, {BackgroundColor3 = Rubz.Theme.AccentDeep, TextColor3 = Color3.new(1, 1, 1)})
-        end)
-        ob.MouseLeave:Connect(function()
-            Rubz.Tween(ob, Rubz.Theme.Fast, {BackgroundColor3 = Rubz.Theme.BgSoft, TextColor3 = Rubz.Theme.Text})
-        end)
-        ob.MouseButton1Click:Connect(function()
-            sb.Text = opt
-            ex = false
-            Rubz.Tween(of, Rubz.Theme.Fast, {BackgroundTransparency = 1, Position = UDim2.new(0, 0, 0, 52)})
-            task.delay(0.15, function() of.Visible = false end)
-            Rubz.Tween(arrow, Rubz.Theme.Fast, {Rotation = 0})
-            if callback then callback(opt) end
-        end)
-    end
-
-    sb.MouseButton1Click:Connect(function()
-        ex = not ex
-        if ex then
-            of.Visible = true
-            of.BackgroundTransparency = 1
-            of.Position = UDim2.new(0, 0, 0, 52)
-            Rubz.Tween(of, Rubz.Theme.Fast, {BackgroundTransparency = 0, Position = UDim2.new(0, 0, 0, 54)})
-            Rubz.Tween(arrow, Rubz.Theme.Fast, {Rotation = 180})
-        else
-            Rubz.Tween(of, Rubz.Theme.Fast, {BackgroundTransparency = 1, Position = UDim2.new(0, 0, 0, 52)})
-            task.delay(0.15, function() of.Visible = false end)
-            Rubz.Tween(arrow, Rubz.Theme.Fast, {Rotation = 0})
-        end
-    end)
+function Control:AddToggle(name, options, callback)
+	return self._window:_addSettingControl(self, "toggle", name, options, callback)
 end
 
-function Rubz.CreateTextBox(parent, placeholder, callback)
-    local c = Instance.new("Frame")
-    c.Size = UDim2.new(1, 0, 0, 36)
-    c.BackgroundTransparency = 1
-    c.Parent = parent
-    local b = Instance.new("TextBox")
-    b.Size = UDim2.new(1, 0, 1, 0)
-    b.BackgroundColor3 = Rubz.Theme.BgMid
-    b.BorderSizePixel = 0
-    b.Text = ""
-    b.PlaceholderText = placeholder
-    b.PlaceholderColor3 = Rubz.Theme.TextDim
-    b.TextColor3 = Rubz.Theme.Text
-    b.TextSize = 13
-    b.Font = Enum.Font.Gotham
-    b.ClearTextOnFocus = false
-    b.ZIndex = 62
-    b.Parent = c
-    Rubz.AddCorner(b)
-    local bs = Rubz.AddStroke(b, Rubz.Theme.StrokeDim, 1, 0.4)
-    local bp = Instance.new("UIPadding")
-    bp.PaddingLeft = UDim.new(0, 12)
-    bp.PaddingRight = UDim.new(0, 12)
-    bp.Parent = b
-    b.Focused:Connect(function()
-        bs.Color = Rubz.Theme.Accent
-        bs.Transparency = 0
-    end)
-    b.FocusLost:Connect(function()
-        bs.Color = Rubz.Theme.StrokeDim
-        bs.Transparency = 0.4
-        if callback then callback(b.Text) end
-    end)
+function Control:AddColorPicker(name, options, callback)
+	return self._window:_addSettingControl(self, "color", name, options, callback)
 end
 
-function Rubz.CreateButton(parent, labelText, callback)
-    local b = Instance.new("TextButton")
-    b.Size = UDim2.new(1, 0, 0, 34)
-    b.BackgroundColor3 = Rubz.Theme.BgMid
-    b.Text = labelText
-    b.TextColor3 = Rubz.Theme.Text
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 13
-    b.AutoButtonColor = false
-    b.ZIndex = 62
-    b.Parent = parent
-    Rubz.AddCorner(b)
-    local s = Rubz.AddStroke(b, Rubz.Theme.StrokeDim, 1, 0.4)
-    b.MouseEnter:Connect(function()
-        Rubz.Tween(b, Rubz.Theme.Fast, {BackgroundColor3 = Rubz.Theme.BgHover})
-        s.Color = Rubz.Theme.Accent
-        s.Transparency = 0
-    end)
-    b.MouseLeave:Connect(function()
-        Rubz.Tween(b, Rubz.Theme.Fast, {BackgroundColor3 = Rubz.Theme.BgMid})
-        s.Color = Rubz.Theme.StrokeDim
-        s.Transparency = 0.4
-    end)
-    b.MouseButton1Click:Connect(function()
-        Rubz.PlayClickRipple(b)
-        if callback then callback() end
-    end)
+local function makeRow(parent, name, height, isSetting, zIndex)
+	local row = create("Frame", parent, {
+		Name = isSetting and "MonoUIGenerated" or "MonoUIControl",
+		Size = UDim2.new(1, -16, 0, height),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		LayoutOrder = nextLayoutOrder(parent),
+		ZIndex = zIndex,
+	})
+	local label = create("TextLabel", row, {
+		Name = "Label",
+		Position = UDim2.new(0, 4, 0, 0),
+		Size = UDim2.new(1, -112, 1, 0),
+		BackgroundTransparency = 1,
+		Text = tostring(name),
+		TextColor3 = THEME.Text,
+		TextSize = 13,
+		Font = Enum.Font.Gotham,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = zIndex + 1,
+	})
+	create("Frame", row, {
+		Name = "Separator",
+		Position = UDim2.new(0, 4, 1, -1),
+		Size = UDim2.new(1, -8, 0, 1),
+		BackgroundColor3 = THEME.Border,
+		BackgroundTransparency = 0.72,
+		BorderSizePixel = 0,
+		ZIndex = zIndex + 1,
+	})
+	return row, label
 end
 
-return Rubz
+local function renderToggle(control, parent, isSetting, zIndex)
+	local window = control._window
+	local row, label = makeRow(parent, control._name, 38, isSetting, zIndex)
+	control._row = row
+	label.Size = UDim2.new(1, -104, 1, 0)
+
+	local gear = create("TextButton", row, {
+		Name = "SettingsButton",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -52, 0.5, 0),
+		Size = UDim2.fromOffset(34, 28),
+		BackgroundColor3 = THEME.Raised,
+		BorderSizePixel = 0,
+		Text = "...",
+		TextColor3 = THEME.Text,
+		TextSize = 15,
+		Font = Enum.Font.GothamBold,
+		Visible = control._hasSettings or #control._settings > 0,
+		ZIndex = zIndex + 2,
+	})
+	round(gear, 4)
+	control._gearButton = gear
+
+	local switch = create("TextButton", row, {
+		Name = "ToggleButton",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -4, 0.5, 0),
+		Size = UDim2.fromOffset(40, 22),
+		BackgroundColor3 = THEME.Off,
+		BorderSizePixel = 0,
+		Text = "",
+		AutoButtonColor = false,
+		ZIndex = zIndex + 2,
+	})
+	round(switch, 11)
+	local knob = create("Frame", switch, {
+		Name = "Knob",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 3, 0.5, 0),
+		Size = UDim2.fromOffset(16, 16),
+		BackgroundColor3 = THEME.Text,
+		BorderSizePixel = 0,
+		ZIndex = zIndex + 3,
+	})
+	round(knob, 8)
+
+	control._applyUI = function(value)
+		local active = value == true
+		TweenService:Create(switch, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			BackgroundColor3 = active and THEME.Text or THEME.Off,
+		}):Play()
+		TweenService:Create(knob, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Position = active and UDim2.new(1, -19, 0.5, 0) or UDim2.new(0, 3, 0.5, 0),
+			BackgroundColor3 = active and THEME.Background or THEME.Text,
+		}):Play()
+		gear.Visible = control._hasSettings or #control._settings > 0
+	end
+	control._applyUI(control._value)
+
+	window:_connect(switch.Activated, function()
+		control:Set(not control._value)
+	end)
+	window:_connect(gear.Activated, function()
+		window:_openSettings(control)
+	end)
+end
+
+local function renderTextBox(control, parent, isSetting, zIndex)
+	local window = control._window
+	local row, label = makeRow(parent, control._name, 40, isSetting, zIndex)
+	control._row = row
+	label.Size = UDim2.new(0.48, -4, 1, 0)
+
+	local box = create("TextBox", row, {
+		Name = "Input",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0.5, 0, 0.5, 0),
+		Size = UDim2.new(0.5, -4, 0, 28),
+		BackgroundColor3 = THEME.Raised,
+		BorderSizePixel = 0,
+		ClearTextOnFocus = false,
+		Text = control._value,
+		TextColor3 = THEME.Text,
+		PlaceholderColor3 = THEME.Muted,
+		PlaceholderText = control._options.Placeholder or "Enter text",
+		TextSize = 12,
+		Font = Enum.Font.Gotham,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = zIndex + 2,
+	})
+	create("UIPadding", box, {
+		PaddingLeft = UDim.new(0, 8),
+		PaddingRight = UDim.new(0, 8),
+	})
+	round(box, 4)
+	outline(box, THEME.Border, 0.25, 1)
+
+	control._applyUI = function(value)
+		box.Text = value
+	end
+	window:_connect(box.FocusLost, function()
+		control:Set(box.Text)
+	end)
+end
+
+local function renderColorPicker(control, parent, isSetting, zIndex)
+	local window = control._window
+	local row, label = makeRow(parent, control._name, 40, isSetting, zIndex)
+	control._row = row
+	label.Size = UDim2.new(1, -70, 1, 0)
+
+	local swatch = create("TextButton", row, {
+		Name = "ColorButton",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -4, 0.5, 0),
+		Size = UDim2.fromOffset(48, 24),
+		BackgroundColor3 = control._value,
+		BorderSizePixel = 0,
+		Text = "",
+		AutoButtonColor = false,
+		ZIndex = zIndex + 2,
+	})
+	round(swatch, 4)
+	outline(swatch, THEME.Text, 0.35, 1)
+	control._applyUI = function(value)
+		swatch.BackgroundColor3 = value
+	end
+	window:_connect(swatch.Activated, function()
+		window:_openColorPicker(control)
+	end)
+end
+
+renderControl = function(control, parent, isSetting)
+	local zIndex = isSetting and 23 or 3
+	if control._kind == "toggle" then
+		renderToggle(control, parent, isSetting, zIndex)
+	elseif control._kind == "textbox" then
+		renderTextBox(control, parent, isSetting, zIndex)
+	elseif control._kind == "color" then
+		renderColorPicker(control, parent, isSetting, zIndex)
+	end
+end
+
+function Tab:AddHeader(text)
+	local row = create("Frame", self._page, {
+		Name = "MonoUIHeader",
+		Size = UDim2.new(1, -16, 0, 30),
+		BackgroundTransparency = 1,
+		LayoutOrder = nextLayoutOrder(self._page),
+		ZIndex = 3,
+	})
+	create("TextLabel", row, {
+		Position = UDim2.new(0, 4, 0, 0),
+		Size = UDim2.new(1, -8, 1, -4),
+		BackgroundTransparency = 1,
+		Text = tostring(text),
+		TextColor3 = THEME.Muted,
+		TextSize = 11,
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 4,
+	})
+	create("Frame", row, {
+		Position = UDim2.new(0, 4, 1, -4),
+		Size = UDim2.new(1, -8, 0, 1),
+		BackgroundColor3 = THEME.Border,
+		BackgroundTransparency = 0.35,
+		BorderSizePixel = 0,
+		ZIndex = 4,
+	})
+	return row
+end
+
+function Tab:AddButton(name, callback)
+	local row = create("Frame", self._page, {
+		Name = "MonoUIButtonRow",
+		Size = UDim2.new(1, -16, 0, 38),
+		BackgroundTransparency = 1,
+		LayoutOrder = nextLayoutOrder(self._page),
+		ZIndex = 3,
+	})
+	local button = create("TextButton", row, {
+		Name = "ActionButton",
+		Position = UDim2.new(0, 2, 0, 2),
+		Size = UDim2.new(1, -4, 1, -4),
+		BackgroundColor3 = THEME.Text,
+		BorderSizePixel = 0,
+		Text = tostring(name),
+		TextColor3 = THEME.Background,
+		TextSize = 12,
+		Font = Enum.Font.GothamSemibold,
+		AutoButtonColor = true,
+		ZIndex = 4,
+	})
+	round(button, 4)
+	self._window:_connect(button.Activated, function()
+		if not self._window._destroyed then
+			safeCall(callback, self)
+		end
+	end)
+	return button
+end
+
+function Tab:AddToggle(name, options, callback)
+	return self._window:_createControl("toggle", name, options, callback, self._scope, self._page, false)
+end
+
+function Tab:AddTextBox(name, options, callback)
+	return self._window:_createControl("textbox", name, options, callback, self._scope, self._page, false)
+end
+
+function Tab:AddColorPicker(name, options, callback)
+	return self._window:_createControl("color", name, options, callback, self._scope, self._page, false)
+end
+
+function Tab:AddViewport(name, options)
+	options = type(options) == "table" and options or {}
+	local handle = self._window:_createViewport(self._page, name, options, false)
+	table.insert(self._window._viewportHandles, handle)
+	return handle
+end
+
+function Window:_showTab(tab)
+	if self._destroyed then
+		return
+	end
+	self._activeTab = tab
+	for _, other in ipairs(self._tabs) do
+		local selected = other == tab
+		other._page.Visible = selected
+		other._button.BackgroundColor3 = selected and THEME.Text or THEME.Panel
+		other._button.TextColor3 = selected and THEME.Background or THEME.Muted
+	end
+end
+
+function Window:AddTab(name)
+	assert(not self._destroyed, "MonoUI: cannot add a tab to a closed window")
+	local index = #self._tabs + 1
+	local tabName = tostring(name or ("Tab " .. index))
+	local tab = setmetatable({
+		_window = self,
+		_name = tabName,
+		_scope = tabName .. "#" .. tostring(index),
+		_index = index,
+	}, Tab)
+
+	local button = create("TextButton", self._tabsList, {
+		Name = "Tab_" .. tostring(index),
+		Size = UDim2.new(1, 0, 0, 34),
+		BackgroundColor3 = THEME.Panel,
+		BorderSizePixel = 0,
+		Text = tabName,
+		TextColor3 = THEME.Muted,
+		TextSize = 12,
+		Font = Enum.Font.GothamSemibold,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		AutoButtonColor = false,
+		LayoutOrder = index,
+		ZIndex = 4,
+	})
+	create("UIPadding", button, { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 8) })
+	round(button, 4)
+
+	local page = makeScroll(self._content, {
+		Name = "Page_" .. tostring(index),
+		Position = UDim2.new(0, 0, 0, 0),
+		Size = UDim2.new(1, 0, 1, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 3,
+	})
+	tab._button = button
+	tab._page = page
+	table.insert(self._tabs, tab)
+
+	self:_connect(button.Activated, function()
+		self:_showTab(tab)
+	end)
+	if #self._tabs == 1 then
+		self:_showTab(tab)
+	end
+	return tab
+end
+
+function Window:SetTitle(title)
+	if self._titleLabel then
+		self._titleLabel.Text = tostring(title or "MonoUI")
+	end
+	return self
+end
+
+function Window:_minimize()
+	if self._destroyed or self._minimized then
+		return
+	end
+	self._lastMiniIndex = self._lastMiniIndex or 0
+	local index = self._random:NextInteger(1, #MINI_SYMBOLS)
+	if #MINI_SYMBOLS > 1 and index == self._lastMiniIndex then
+		index = (index % #MINI_SYMBOLS) + 1
+	end
+	self._lastMiniIndex = index
+	self._miniButton.Text = MINI_SYMBOLS[index]
+	self._root.Visible = false
+	self._miniButton.Visible = true
+	self._minimized = true
+end
+
+function Window:_restore()
+	if self._destroyed then
+		return
+	end
+	self._miniButton.Visible = false
+	self._root.Visible = true
+	self._minimized = false
+end
+
+function Window:_buildSettings()
+	self._settingsOverlay = create("Frame", self._screen, {
+		Name = "SettingsOverlay",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 0.42,
+		BorderSizePixel = 0,
+		Visible = false,
+		Active = true,
+		ZIndex = 20,
+	})
+	local panel = create("Frame", self._settingsOverlay, {
+		Name = "SettingsPanel",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(410, 340),
+		BackgroundColor3 = THEME.Panel,
+		BorderSizePixel = 0,
+		ZIndex = 21,
+	})
+	round(panel, 7)
+	outline(panel, THEME.Border, 0.1, 1)
+	local title = create("TextLabel", panel, {
+		Name = "SettingsTitle",
+		Position = UDim2.new(0, 14, 0, 0),
+		Size = UDim2.new(1, -62, 0, 42),
+		BackgroundTransparency = 1,
+		Text = "Settings",
+		TextColor3 = THEME.Text,
+		TextSize = 14,
+		Font = Enum.Font.GothamSemibold,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 22,
+	})
+	local close = create("TextButton", panel, {
+		Name = "CloseSettings",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -8, 0, 7),
+		Size = UDim2.fromOffset(32, 28),
+		BackgroundColor3 = THEME.Raised,
+		BorderSizePixel = 0,
+		Text = "X",
+		TextColor3 = THEME.Text,
+		TextSize = 12,
+		Font = Enum.Font.GothamBold,
+		ZIndex = 23,
+	})
+	round(close, 4)
+	self._settingsScroll = makeScroll(panel, {
+		Name = "SettingsList",
+		Position = UDim2.new(0, 7, 0, 44),
+		Size = UDim2.new(1, -14, 1, -51),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 22,
+	})
+	self._settingsTitle = title
+	self:_connect(close.Activated, function()
+		self._settingsOverlay.Visible = false
+		self._activeSettingsControl = nil
+	end)
+end
+
+function Window:_openSettings(control)
+	if self._destroyed then
+		return
+	end
+	self._activeSettingsControl = control
+	self._settingsTitle.Text = control._name .. " settings"
+	for _, handle in ipairs(self._activeSettingViewports) do
+		handle:Destroy()
+	end
+	table.clear(self._activeSettingViewports)
+	for _, child in ipairs(self._settingsScroll:GetChildren()) do
+		if child.Name == "MonoUIGenerated" then
+			child:Destroy()
+		end
+	end
+
+	if #control._settings == 0 then
+		create("TextLabel", self._settingsScroll, {
+			Name = "MonoUIGenerated",
+			Size = UDim2.new(1, -16, 0, 36),
+			BackgroundTransparency = 1,
+			Text = "No settings added.",
+			TextColor3 = THEME.Muted,
+			TextSize = 12,
+			Font = Enum.Font.Gotham,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			LayoutOrder = 1,
+			ZIndex = 23,
+		})
+	end
+
+	for _, descriptor in ipairs(control._settings) do
+		if descriptor.Kind == "control" then
+			renderControl(descriptor.Control, self._settingsScroll, true)
+		elseif descriptor.Kind == "viewport" then
+			local handle = self:_createViewport(self._settingsScroll, descriptor.Name, descriptor.Options, true)
+			descriptor.Handle = handle
+			table.insert(self._activeSettingViewports, handle)
+		end
+	end
+	self._settingsOverlay.Visible = true
+end
+
+function Control:AddViewport(name, options)
+	assert(self._kind == "toggle", "MonoUI: settings can be attached to a toggle")
+	options = type(options) == "table" and options or {}
+	local descriptor = {
+		Kind = "viewport",
+		Name = tostring(name or "Preview"),
+		Options = options,
+		Handle = nil,
+	}
+	table.insert(self._settings, descriptor)
+	self._hasSettings = true
+	if self._gearButton then
+		self._gearButton.Visible = true
+	end
+	return descriptor
+end
+
+function Window:_buildColorPicker()
+	local overlay = create("Frame", self._screen, {
+		Name = "ColorOverlay",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 0.42,
+		BorderSizePixel = 0,
+		Visible = false,
+		Active = true,
+		ZIndex = 30,
+	})
+	self._colorOverlay = overlay
+	local panel = create("Frame", overlay, {
+		Name = "ColorPanel",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(438, 300),
+		BackgroundColor3 = THEME.Panel,
+		BorderSizePixel = 0,
+		ZIndex = 31,
+	})
+	round(panel, 7)
+	outline(panel, THEME.Border, 0.1, 1)
+	self._colorPanel = panel
+	self._colorTitle = create("TextLabel", panel, {
+		Name = "ColorTitle",
+		Position = UDim2.new(0, 14, 0, 0),
+		Size = UDim2.new(1, -62, 0, 40),
+		BackgroundTransparency = 1,
+		Text = "Color",
+		TextColor3 = THEME.Text,
+		TextSize = 14,
+		Font = Enum.Font.GothamSemibold,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 32,
+	})
+	local close = create("TextButton", panel, {
+		Name = "CloseColor",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -8, 0, 7),
+		Size = UDim2.fromOffset(32, 28),
+		BackgroundColor3 = THEME.Raised,
+		BorderSizePixel = 0,
+		Text = "X",
+		TextColor3 = THEME.Text,
+		TextSize = 12,
+		Font = Enum.Font.GothamBold,
+		ZIndex = 33,
+	})
+	round(close, 4)
+	self:_connect(close.Activated, function()
+		self._colorOverlay.Visible = false
+		self._activeColorControl = nil
+		self._drag = nil
+	end)
+
+	local wheel = create("Frame", panel, {
+		Name = "HueWheel",
+		Position = UDim2.new(0, 14, 0, 55),
+		Size = UDim2.fromOffset(184, 184),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 32,
+	})
+	self._wheel = wheel
+	self._wheelRadius = 77
+	local segmentCount = 144
+	local segmentLength = (2 * math.pi * self._wheelRadius / segmentCount) + 2
+	for index = 0, segmentCount - 1 do
+		local hue = index / segmentCount
+		local angle = hue * math.pi * 2
+		local segment = create("Frame", wheel, {
+			Name = "HueSegment",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, math.cos(angle) * self._wheelRadius, 0.5, math.sin(angle) * self._wheelRadius),
+			Size = UDim2.fromOffset(segmentLength, 14),
+			Rotation = math.deg(angle) + 90,
+			BackgroundColor3 = Color3.fromHSV(hue, 1, 1),
+			BorderSizePixel = 0,
+			ZIndex = 33,
+		})
+		round(segment, 4)
+	end
+	local center = create("Frame", wheel, {
+		Name = "WheelCenter",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(132, 132),
+		BackgroundColor3 = THEME.Panel,
+		BorderSizePixel = 0,
+		ZIndex = 34,
+	})
+	round(center, 66)
+	local wheelInput = create("TextButton", wheel, {
+		Name = "WheelInput",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Text = "",
+		AutoButtonColor = false,
+		Active = true,
+		ZIndex = 35,
+	})
+	local marker = create("Frame", wheel, {
+		Name = "HueMarker",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, self._wheelRadius, 0.5, 0),
+		Size = UDim2.fromOffset(13, 13),
+		BackgroundColor3 = THEME.Text,
+		BorderSizePixel = 0,
+		ZIndex = 36,
+	})
+	round(marker, 7)
+	outline(marker, THEME.Background, 0, 1)
+	self._hueMarker = marker
+	self:_connect(wheelInput.InputBegan, function(input)
+		if isPointerStart(input) then
+			self:_startDrag(input, function(position)
+				local centerPosition = wheel.AbsolutePosition + (wheel.AbsoluteSize / 2)
+				local delta = Vector2.new(position.X, position.Y) - centerPosition
+				if delta.Magnitude < 56 or delta.Magnitude > 92 then
+					return
+			end
+				self._colorState.h = (math.atan2(delta.Y, delta.X) / (math.pi * 2)) % 1
+				self:_updateColorFromHSV()
+			end)
+		end
+	end)
+
+	local sample = create("Frame", panel, {
+		Name = "ColorSample",
+		Position = UDim2.new(0, 214, 0, 55),
+		Size = UDim2.fromOffset(204, 25),
+		BackgroundColor3 = THEME.Text,
+		BorderSizePixel = 0,
+		ZIndex = 32,
+	})
+	round(sample, 4)
+	outline(sample, THEME.Border, 0.15, 1)
+	self._colorSample = sample
+
+	local function makeSlider(name, y)
+		create("TextLabel", panel, {
+			Position = UDim2.new(0, 214, 0, y),
+			Size = UDim2.fromOffset(34, 17),
+			BackgroundTransparency = 1,
+			Text = name,
+			TextColor3 = THEME.Muted,
+			TextSize = 10,
+			Font = Enum.Font.GothamBold,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			ZIndex = 32,
+		})
+		local valueLabel = create("TextLabel", panel, {
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -14, 0, y),
+			Size = UDim2.fromOffset(45, 17),
+			BackgroundTransparency = 1,
+			Text = "100%",
+			TextColor3 = THEME.Muted,
+			TextSize = 10,
+			Font = Enum.Font.Gotham,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			ZIndex = 32,
+		})
+		local track = create("Frame", panel, {
+			Position = UDim2.new(0, 214, 0, y + 20),
+			Size = UDim2.fromOffset(204, 10),
+			BackgroundColor3 = THEME.Off,
+			BorderSizePixel = 0,
+			Active = true,
+			ZIndex = 32,
+		})
+		round(track, 5)
+		local fill = create("Frame", track, {
+			Size = UDim2.new(1, 0, 1, 0),
+			BackgroundColor3 = THEME.Text,
+			BorderSizePixel = 0,
+			ZIndex = 33,
+		})
+		round(fill, 5)
+		return track, fill, valueLabel
+	end
+
+	local satTrack, satFill, satLabel = makeSlider("Saturation", 88)
+	local valueTrack, valueFill, valueLabel = makeSlider("Brightness", 132)
+	self._satFill = satFill
+	self._satLabel = satLabel
+	self._valueFill = valueFill
+	self._valueLabel = valueLabel
+
+	local function bindSlider(track, field)
+		self:_connect(track.InputBegan, function(input)
+			if isPointerStart(input) then
+				self:_startDrag(input, function(position)
+					local width = math.max(track.AbsoluteSize.X, 1)
+					local alpha = math.clamp((position.X - track.AbsolutePosition.X) / width, 0, 1)
+					self._colorState[field] = alpha
+					self:_updateColorFromHSV()
+				end)
+			end
+		end)
+	end
+	bindSlider(satTrack, "s")
+	bindSlider(valueTrack, "v")
+
+	create("TextLabel", panel, {
+		Position = UDim2.new(0, 214, 0, 177),
+		Size = UDim2.fromOffset(70, 17),
+		BackgroundTransparency = 1,
+		Text = "RGB",
+		TextColor3 = THEME.Muted,
+		TextSize = 10,
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 32,
+	})
+	self._rgbFields = {}
+	local fields = { "r", "g", "b" }
+	for index, field in ipairs(fields) do
+		local box = create("TextBox", panel, {
+			Name = "RGB_" .. field,
+			Position = UDim2.new(0, 214 + ((index - 1) * 70), 0, 198),
+			Size = UDim2.fromOffset(62, 31),
+			BackgroundColor3 = THEME.Raised,
+			BorderSizePixel = 0,
+			ClearTextOnFocus = false,
+			Text = "255",
+			TextColor3 = THEME.Text,
+			TextSize = 12,
+			Font = Enum.Font.Gotham,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 33,
+		})
+		round(box, 4)
+		outline(box, THEME.Border, 0.25, 1)
+		self._rgbFields[field] = box
+		self:_connect(box.FocusLost, function()
+			if not self._activeColorControl then
+				return
+			end
+			local r = math.clamp(math.floor(tonumber(self._rgbFields.r.Text) or 255), 0, 255)
+			local g = math.clamp(math.floor(tonumber(self._rgbFields.g.Text) or 255), 0, 255)
+			local b = math.clamp(math.floor(tonumber(self._rgbFields.b.Text) or 255), 0, 255)
+			self._activeColorControl:Set(Color3.fromRGB(r, g, b))
+		end)
+	end
+
+	local done = create("TextButton", panel, {
+		Name = "DoneColor",
+		Position = UDim2.new(0, 214, 0, 246),
+		Size = UDim2.fromOffset(204, 32),
+		BackgroundColor3 = THEME.Text,
+		BorderSizePixel = 0,
+		Text = "DONE",
+		TextColor3 = THEME.Background,
+		TextSize = 11,
+		Font = Enum.Font.GothamBold,
+		ZIndex = 33,
+	})
+	round(done, 4)
+	self:_connect(done.Activated, function()
+		self._colorOverlay.Visible = false
+		self._activeColorControl = nil
+		self._drag = nil
+	end)
+end
+
+function Window:_syncColorPicker(color)
+	if not self._activeColorControl or not self._colorPanel then
+		return
+	end
+	local h, s, v = Color3.toHSV(color)
+	self._colorState = { h = h, s = s, v = v }
+	self._colorSample.BackgroundColor3 = color
+	self._hueMarker.Position = UDim2.new(
+		0.5,
+		math.cos(h * math.pi * 2) * self._wheelRadius,
+		0.5,
+		math.sin(h * math.pi * 2) * self._wheelRadius
+	)
+	self._satFill.Size = UDim2.new(s, 0, 1, 0)
+	self._satLabel.Text = tostring(math.floor(s * 100 + 0.5)) .. "%"
+	self._valueFill.Size = UDim2.new(v, 0, 1, 0)
+	self._valueLabel.Text = tostring(math.floor(v * 100 + 0.5)) .. "%"
+	self._rgbFields.r.Text = tostring(math.floor(color.R * 255 + 0.5))
+	self._rgbFields.g.Text = tostring(math.floor(color.G * 255 + 0.5))
+	self._rgbFields.b.Text = tostring(math.floor(color.B * 255 + 0.5))
+end
+
+function Window:_updateColorFromHSV()
+	if not self._activeColorControl then
+		return
+	end
+	local state = self._colorState
+	self._activeColorControl:Set(Color3.fromHSV(state.h, state.s, state.v))
+end
+
+function Window:_openColorPicker(control)
+	if self._destroyed then
+		return
+	end
+	self._activeColorControl = control
+	self._colorTitle.Text = control._name
+	self._colorOverlay.Visible = true
+	self:_syncColorPicker(control._value)
+end
+
+function Window:_startDrag(input, update, handle)
+	if not isPointerStart(input) then
+		return
+	end
+	self._drag = {
+		InputType = input.UserInputType,
+		Update = update,
+		Handle = handle,
+	}
+	update(input.Position)
+end
+
+function Window:_installInputHandlers()
+	self:_connect(UserInputService.InputChanged, function(input)
+		if not isPointerMove(input) then
+			return
+		end
+		if self._drag and self._drag.Update then
+			self._drag.Update(input.Position)
+		end
+		if self._rootDrag then
+			local delta = input.Position - self._rootDrag.Start
+			local startPosition = self._rootDrag.Position
+			self._root.Position = UDim2.new(
+				startPosition.X.Scale,
+				startPosition.X.Offset + delta.X,
+				startPosition.Y.Scale,
+				startPosition.Y.Offset + delta.Y
+			)
+		end
+	end)
+	self:_connect(UserInputService.InputEnded, function(input)
+		if self._drag and self._drag.InputType == input.UserInputType then
+			self._drag = nil
+		end
+		if self._rootDrag and self._rootDrag.InputType == input.UserInputType then
+			self._rootDrag = nil
+		end
+	end)
+	self:_connect(self._header.InputBegan, function(input)
+		if not isPointerStart(input) then
+			return
+		end
+		local rightControlsStart = self._header.AbsolutePosition.X + self._header.AbsoluteSize.X - 92
+		if input.Position.X >= rightControlsStart then
+			return
+		end
+		self._rootDrag = {
+			InputType = input.UserInputType,
+			Start = input.Position,
+			Position = self._root.Position,
+		}
+	end)
+end
+
+function Window:_createViewport(parent, name, options, isSetting)
+	options = type(options) == "table" and options or {}
+	local zIndex = isSetting and 23 or 3
+	local row = create("Frame", parent, {
+		Name = isSetting and "MonoUIGenerated" or "MonoUIViewportRow",
+		Size = UDim2.new(1, -16, 0, 222),
+		BackgroundTransparency = 1,
+		LayoutOrder = nextLayoutOrder(parent),
+		ZIndex = zIndex,
+	})
+	create("TextLabel", row, {
+		Position = UDim2.new(0, 4, 0, 0),
+		Size = UDim2.new(1, -8, 0, 24),
+		BackgroundTransparency = 1,
+		Text = tostring(name or "Character preview"),
+		TextColor3 = THEME.Text,
+		TextSize = 13,
+		Font = Enum.Font.Gotham,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = zIndex + 1,
+	})
+	local viewport = create("ViewportFrame", row, {
+		Name = "CharacterViewport",
+		Position = UDim2.new(0, 4, 0, 26),
+		Size = UDim2.new(1, -8, 0, 190),
+		BackgroundColor3 = THEME.Panel,
+		BorderSizePixel = 0,
+		Ambient = Color3.fromRGB(180, 180, 180),
+		LightColor = Color3.fromRGB(255, 255, 255),
+		LightDirection = Vector3.new(-1, -1, -1),
+		Active = true,
+		ZIndex = zIndex + 1,
+	})
+	round(viewport, 5)
+	outline(viewport, THEME.Border, 0.25, 1)
+	local placeholder = create("TextLabel", viewport, {
+		Name = "Placeholder",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = "Waiting for character...",
+		TextColor3 = THEME.Muted,
+		TextSize = 11,
+		Font = Enum.Font.Gotham,
+		ZIndex = zIndex + 2,
+	})
+
+	local handle = setmetatable({
+		_window = self,
+		_row = row,
+		_viewport = viewport,
+		_placeholder = placeholder,
+		_options = options,
+		_clone = nil,
+		_camera = nil,
+		_world = nil,
+		_rotation = 0,
+		_connections = {},
+		_destroyed = false,
+	}, ViewportHandle)
+
+	local function connectHandle(signal, callback)
+		local connection = signal:Connect(callback)
+		table.insert(handle._connections, connection)
+		return connection
+	end
+
+	function handle:Refresh()
+		if self._destroyed then
+			return false
+		end
+		if self._clone then
+			self._clone:Destroy()
+			self._clone = nil
+		end
+		if self._world then
+			self._world:Destroy()
+			self._world = nil
+		end
+		if self._camera then
+			self._camera:Destroy()
+			self._camera = nil
+		end
+
+		local source = self._options.Character
+		if type(source) == "function" then
+			local ok, result = pcall(source)
+			source = ok and result or nil
+		elseif source == nil then
+			source = Players.LocalPlayer and Players.LocalPlayer.Character
+		end
+
+		if typeof(source) ~= "Instance" or not source:IsA("Model") then
+			self._placeholder.Visible = true
+			self._placeholder.Text = "Character not available"
+			return false
+		end
+
+		local wasArchivable = source.Archivable
+		local ok, clone = pcall(function()
+			if not wasArchivable then
+				source.Archivable = true
+			end
+			local copy = source:Clone()
+			source.Archivable = wasArchivable
+			return copy
+		end)
+		if not ok or not clone then
+			pcall(function()
+				source.Archivable = wasArchivable
+			end)
+			self._placeholder.Visible = true
+			self._placeholder.Text = "Unable to clone character"
+			return false
+		end
+
+		for _, descendant in ipairs(clone:GetDescendants()) do
+			if descendant:IsA("BaseScript") or descendant:IsA("Tool") then
+				descendant:Destroy()
+			elseif descendant:IsA("BasePart") then
+				descendant.Anchored = true
+				descendant.CanCollide = false
+				descendant.Massless = true
+			end
+		end
+
+		local world = Instance.new("WorldModel")
+		world.Parent = self._viewport
+		clone.Parent = world
+		clone:PivotTo(CFrame.new(0, 0, 0))
+		local camera = Instance.new("Camera")
+		camera.FieldOfView = 34
+		camera.Parent = self._viewport
+		self._viewport.CurrentCamera = camera
+
+		local boundsCFrame, boundsSize = clone:GetBoundingBox()
+		local focus = boundsCFrame.Position + Vector3.new(0, boundsSize.Y * 0.08, 0)
+		local distance = math.max(boundsSize.X, boundsSize.Y, boundsSize.Z) * 1.7
+		camera.CFrame = CFrame.lookAt(focus + Vector3.new(0, boundsSize.Y * 0.04, distance), focus)
+		self._clone = clone
+		self._world = world
+		self._camera = camera
+		self._rotation = 0
+		self._placeholder.Visible = false
+		return true
+	end
+
+	function handle:Destroy()
+		if self._destroyed then
+			return
+		end
+		self._destroyed = true
+		if self._window._drag and self._window._drag.Handle == self then
+			self._window._drag = nil
+		end
+		for _, connection in ipairs(self._connections) do
+			if connection.Connected then
+				connection:Disconnect()
+			end
+		end
+		if self._row then
+			self._row:Destroy()
+		end
+	end
+
+	connectHandle(viewport.InputBegan, function(input)
+		if not isPointerStart(input) then
+			return
+		end
+		local lastX = input.Position.X
+		self:_startDrag(input, function(position)
+			if handle._destroyed or not handle._clone then
+				return
+			end
+			local deltaX = position.X - lastX
+			lastX = position.X
+			handle._rotation = (handle._rotation + deltaX * 0.012) % (math.pi * 2)
+			handle._clone:PivotTo(CFrame.new(0, 0, 0) * CFrame.Angles(0, handle._rotation, 0))
+		end, handle)
+	end)
+
+	if options.Character == nil and Players.LocalPlayer then
+		connectHandle(Players.LocalPlayer.CharacterAdded, function()
+			task.defer(function()
+				if not handle._destroyed then
+					handle:Refresh()
+				end
+			end)
+		end)
+	end
+	handle:Refresh()
+	return handle
+end
+
+function Window:ShowWelcome(options)
+	if self._destroyed then
+		return self
+	end
+	if type(options) == "string" then
+		options = { Text = options }
+	elseif type(options) ~= "table" then
+		options = {}
+	end
+
+	if not self._welcomeOverlay then
+		local overlay = create("Frame", self._screen, {
+			Name = "WelcomeOverlay",
+			Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = Color3.new(0, 0, 0),
+			BackgroundTransparency = 0.38,
+			BorderSizePixel = 0,
+			Active = true,
+			ZIndex = 40,
+		})
+		local panel = create("Frame", overlay, {
+			Name = "WelcomePanel",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(360, 220),
+			BackgroundColor3 = THEME.Panel,
+			BorderSizePixel = 0,
+			ZIndex = 41,
+		})
+		round(panel, 7)
+		outline(panel, THEME.Border, 0.1, 1)
+		self._welcomeTitle = create("TextLabel", panel, {
+			Position = UDim2.new(0, 18, 0, 15),
+			Size = UDim2.new(1, -36, 0, 32),
+			BackgroundTransparency = 1,
+			TextColor3 = THEME.Text,
+			TextSize = 18,
+			Font = Enum.Font.GothamSemibold,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			ZIndex = 42,
+		})
+		self._welcomeText = create("TextLabel", panel, {
+			Position = UDim2.new(0, 18, 0, 55),
+			Size = UDim2.new(1, -36, 0, 93),
+			BackgroundTransparency = 1,
+			TextColor3 = THEME.Muted,
+			TextSize = 12,
+			Font = Enum.Font.Gotham,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			ZIndex = 42,
+		})
+		local continueButton = create("TextButton", panel, {
+			Position = UDim2.new(0, 18, 1, -52),
+			Size = UDim2.new(1, -36, 0, 34),
+			BackgroundColor3 = THEME.Text,
+			BorderSizePixel = 0,
+			Text = "CONTINUE",
+			TextColor3 = THEME.Background,
+			TextSize = 11,
+			Font = Enum.Font.GothamBold,
+			ZIndex = 42,
+		})
+		round(continueButton, 4)
+		self:_connect(continueButton.Activated, function()
+			if self._welcomeOverlay then
+				self._welcomeOverlay.Visible = false
+			end
+		end)
+		self._welcomeOverlay = overlay
+	end
+
+	self._welcomeTitle.Text = tostring(options.Title or "Welcome")
+	self._welcomeText.Text = tostring(options.Text or options.Message or "Welcome to " .. self._titleLabel.Text .. ".")
+	self._welcomeOverlay.Visible = true
+	return self
+end
+
+function Window:SaveConfig(name)
+	if self._destroyed then
+		return nil, "window is closed"
+	end
+	name = tostring(name or "default")
+	local values = {}
+	for _, control in ipairs(self._controlOrder) do
+		values[control._key] = control:_serialize()
+	end
+	local payload = {
+		Version = 1,
+		Name = name,
+		Values = values,
+	}
+	self._savedConfigs[name] = payload
+	local ok, json = pcall(function()
+		return HttpService:JSONEncode(payload)
+	end)
+	if not ok then
+		return nil, tostring(json)
+	end
+	return json
+end
+
+function Window:LoadConfig(nameOrJson)
+	if self._destroyed then
+		return false, "window is closed"
+	end
+	local payload
+	if type(nameOrJson) == "table" then
+		payload = nameOrJson
+	elseif type(nameOrJson) == "string" then
+		payload = self._savedConfigs[nameOrJson]
+		if not payload then
+			local ok, decoded = pcall(function()
+				return HttpService:JSONDecode(nameOrJson)
+			end)
+			if not ok then
+				return false, tostring(decoded)
+			end
+			payload = decoded
+		end
+	else
+		return false, "expected a saved profile name or JSON string"
+	end
+
+	if type(payload) ~= "table" or type(payload.Values) ~= "table" then
+		return false, "invalid MonoUI config"
+	end
+	if payload.Version and payload.Version > 1 then
+		return false, "config version is newer than this library"
+	end
+
+	for _, control in ipairs(self._controlOrder) do
+		local stored = payload.Values[control._key]
+		if stored ~= nil then
+			local ok, value = pcall(function()
+				return control:_deserialize(stored)
+			end)
+			if ok and value ~= nil then
+				control:Set(value)
+			elseif not ok then
+				warn("[MonoUI] Skipped config key " .. control._key .. ": " .. tostring(value))
+			end
+		end
+	end
+	return true
+end
+
+function Window:ExportConfig(name)
+	return self:SaveConfig(name)
+end
+
+function Window:ImportConfig(json)
+	return self:LoadConfig(json)
+end
+
+function Window:ForgetConfig(name)
+	name = tostring(name or "default")
+	local existed = self._savedConfigs[name] ~= nil
+	self._savedConfigs[name] = nil
+	return existed
+end
+
+function Window:Destroy()
+	if self._destroyed or self._closing then
+		return
+	end
+	self._closing = true
+	for _, control in ipairs(self._controlOrder) do
+		if control._kind == "toggle" and control._value then
+			control:Set(false)
+		end
+	end
+	self._destroyed = true
+	for _, handle in ipairs(self._viewportHandles) do
+		handle:Destroy()
+	end
+	for _, handle in ipairs(self._activeSettingViewports) do
+		handle:Destroy()
+	end
+	for _, connection in ipairs(self._connections) do
+		if connection.Connected then
+			connection:Disconnect()
+		end
+	end
+	if self._screen then
+		self._screen:Destroy()
+	end
+	safeCall(self._onClose, self)
+end
+
+Window.Close = Window.Destroy
+
+function MonoUI.new(options)
+	options = type(options) == "table" and options or {}
+	local player = Players.LocalPlayer
+	assert(player, "MonoUI must be required from a LocalScript")
+
+	local camera = workspace.CurrentCamera
+	local viewportSize = camera and camera.ViewportSize or Vector2.new(1280, 720)
+	local requestedWidth = tonumber(options.Width) or 640
+	local requestedHeight = tonumber(options.Height) or 440
+	local width = math.clamp(requestedWidth, 280, math.max(280, viewportSize.X - 20))
+	local height = math.clamp(requestedHeight, 250, math.max(250, viewportSize.Y - 20))
+	local random = Random.new()
+
+	local self = setmetatable({
+		_destroyed = false,
+		_closing = false,
+		_connections = {},
+		_controlOrder = {},
+		_controlsByKey = {},
+		_tabs = {},
+		_viewportHandles = {},
+		_activeSettingViewports = {},
+		_savedConfigs = {},
+		_serial = 0,
+		_random = random,
+		_onClose = options.OnClose,
+		_minimized = false,
+	}, Window)
+
+	local playerGui = player:WaitForChild("PlayerGui")
+	local screen = create("ScreenGui", playerGui, {
+		Name = options.GuiName or ("MonoUI_" .. HttpService:GenerateGUID(false)),
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true,
+		DisplayOrder = 50,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	})
+	self._screen = screen
+
+	local root = create("Frame", screen, {
+		Name = "Window",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0.5, 0),
+		Size = UDim2.fromOffset(width, height),
+		BackgroundColor3 = THEME.Background,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		Active = true,
+		ZIndex = 1,
+	})
+	round(root, 7)
+	outline(root, THEME.Border, 0.08, 1)
+	self._root = root
+
+	local header = create("Frame", root, {
+		Name = "Topbar",
+		Size = UDim2.new(1, 0, 0, 42),
+		BackgroundColor3 = THEME.Panel,
+		BorderSizePixel = 0,
+		Active = true,
+		ZIndex = 2,
+	})
+	self._header = header
+	local titleLabel = create("TextLabel", header, {
+		Name = "Title",
+		Position = UDim2.new(0, 14, 0, 0),
+		Size = UDim2.new(1, -112, 1, 0),
+		BackgroundTransparency = 1,
+		Text = tostring(options.Title or "MonoUI"),
+		TextColor3 = THEME.Text,
+		TextSize = 14,
+		Font = Enum.Font.GothamSemibold,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = 3,
+	})
+	self._titleLabel = titleLabel
+
+	local minimize = create("TextButton", header, {
+		Name = "Minimize",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -47, 0.5, 0),
+		Size = UDim2.fromOffset(34, 28),
+		BackgroundColor3 = THEME.Raised,
+		BorderSizePixel = 0,
+		Text = "-",
+		TextColor3 = THEME.Text,
+		TextSize = 18,
+		Font = Enum.Font.Gotham,
+		ZIndex = 3,
+	})
+	round(minimize, 4)
+	local close = create("TextButton", header, {
+		Name = "Close",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -8, 0.5, 0),
+		Size = UDim2.fromOffset(34, 28),
+		BackgroundColor3 = THEME.Text,
+		BorderSizePixel = 0,
+		Text = "X",
+		TextColor3 = THEME.Background,
+		TextSize = 12,
+		Font = Enum.Font.GothamBold,
+		ZIndex = 3,
+	})
+	round(close, 4)
+
+	local body = create("Frame", root, {
+		Name = "Body",
+		Position = UDim2.new(0, 0, 0, 42),
+		Size = UDim2.new(1, 0, 1, -42),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 2,
+	})
+	local sidebar = create("Frame", body, {
+		Name = "Sidebar",
+		Size = UDim2.new(0, 142, 1, 0),
+		BackgroundColor3 = THEME.Panel,
+		BorderSizePixel = 0,
+		ZIndex = 2,
+	})
+	create("Frame", body, {
+		Name = "Divider",
+		Position = UDim2.new(0, 141, 0, 0),
+		Size = UDim2.new(0, 1, 1, 0),
+		BackgroundColor3 = THEME.Border,
+		BackgroundTransparency = 0.2,
+		BorderSizePixel = 0,
+		ZIndex = 3,
+	})
+	local tabsList = create("Frame", sidebar, {
+		Name = "Tabs",
+		Position = UDim2.new(0, 9, 0, 9),
+		Size = UDim2.new(1, -18, 1, -18),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 3,
+	})
+	create("UIListLayout", tabsList, {
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Padding = UDim.new(0, 5),
+	})
+	local content = create("Frame", body, {
+		Name = "Content",
+		Position = UDim2.new(0, 142, 0, 0),
+		Size = UDim2.new(1, -142, 1, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 2,
+	})
+	self._tabsList = tabsList
+	self._content = content
+
+	local miniButton = create("TextButton", screen, {
+		Name = "MiniButton",
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -18, 1, -18),
+		Size = UDim2.fromOffset(48, 48),
+		BackgroundColor3 = THEME.Text,
+		BorderSizePixel = 0,
+		Text = "月",
+		TextColor3 = THEME.Background,
+		TextSize = 20,
+		Font = Enum.Font.GothamSemibold,
+		Visible = false,
+		ZIndex = 8,
+	})
+	round(miniButton, 24)
+	self._miniButton = miniButton
+
+	self:_connect(minimize.Activated, function()
+		self:_minimize()
+	end)
+	self:_connect(close.Activated, function()
+		self:Destroy()
+	end)
+	self:_connect(miniButton.Activated, function()
+		self:_restore()
+	end)
+
+	self:_buildSettings()
+	self:_buildColorPicker()
+	self:_installInputHandlers()
+
+	if options.Welcome then
+		self:ShowWelcome(options.Welcome)
+	end
+	return self
+end
+
+--[[
+ПРИМЕР ИСПОЛЬЗОВАНИЯ В LocalScript (StarterPlayerScripts)
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local MonoUI = require(ReplicatedStorage:WaitForChild("MonoUI"))
+
+local window = MonoUI.new({
+    Title = "MY EXPERIENCE",
+    Width = 640,
+    Height = 440,
+    Welcome = {
+        Title = "Welcome",
+        Text = "Настройки интерфейса для вашей игры.",
+    },
+    OnClose = function()
+        print("Окно закрыто; активные переключатели выключены")
+    end,
+})
+
+local general = window:AddTab("General")
+general:AddHeader("EXAMPLE")
+
+local feature = general:AddToggle("Example feature", {
+    Key = "general.example",
+    Default = false,
+    Settings = true,
+}, function(enabled)
+    print("Example feature:", enabled)
+end)
+
+feature:AddTextBox("Display name", {
+    Key = "general.example.name",
+    Default = "Guest",
+    Placeholder = "Type a name",
+}, function(text)
+    print("Name:", text)
+end)
+
+feature:AddToggle("Extra option", {
+    Key = "general.example.extra",
+    Default = false,
+}, function(enabled)
+    print("Extra option:", enabled)
+end)
+
+feature:AddColorPicker("Highlight color", {
+    Key = "general.example.color",
+    Default = Color3.fromRGB(235, 235, 235),
+}, function(color)
+    print("Selected color:", color)
+end)
+
+feature:AddViewport("Avatar preview", {
+    Character = Players.LocalPlayer.Character,
+})
+
+general:AddButton("Run example action", function()
+    print("Button clicked")
+end)
+
+general:AddTextBox("Profile label", {
+    Key = "general.profileLabel",
+    Default = "Default",
+}, function(value)
+    print(value)
+end)
+
+local json = window:SaveConfig("profile")
+-- Позже в этой же сессии: window:LoadConfig("profile")
+-- Либо импортируй JSON-строку: window:ImportConfig(json)
+window:SetTitle("RENAMED TOPBAR")
+
+
+API: ВСЕ ПУБЛИЧНЫЕ ФУНКЦИИ
+
+MonoUI.new(options) -> Window
+    Создает окно в PlayerGui. Options: Title, Width, Height, GuiName,
+    Welcome и OnClose. Вызывать из LocalScript.
+
+Window:AddTab(name) -> Tab
+    Создает вкладку и выбирает ее, если это первая вкладка.
+
+Window:SetTitle(text) -> Window
+    Меняет текст в топбаре.
+
+Window:ShowWelcome(options) -> Window
+    Показывает приветственный экран. Options: Title, Text или Message.
+    Вместо таблицы можно передать строку.
+
+Window:SaveConfig(name) -> jsonString или nil, error
+    Сохраняет значения контролов в память этой сессии и возвращает JSON.
+    Встроенная копия не переживает выход из игры.
+
+Window:LoadConfig(nameOrJson) -> boolean, error
+    Загружает ранее сохраненный в этой Window профиль по имени или JSON.
+    Сначала создай контролы, затем загружай профиль.
+
+Window:ExportConfig(name) -> jsonString или nil, error
+    Алиас SaveConfig; возвращает переносимую JSON-строку.
+
+Window:ImportConfig(jsonString) -> boolean, error
+    Алиас LoadConfig для JSON-строки.
+
+Window:ForgetConfig(name) -> boolean
+    Удаляет профиль из временной памяти этой Window.
+
+Window:Close() / Window:Destroy()
+    Выключает активные toggle-контролы через callback, отключает события
+    и уничтожает ScreenGui. Кнопка X вызывает Close.
+
+Tab:AddHeader(text) -> Frame
+    Добавляет разделитель-заголовок.
+
+Tab:AddButton(name, callback) -> TextButton
+    Создает кнопку; callback вызывается при нажатии.
+
+Tab:AddToggle(name, options, callback) -> Control
+    Переключатель. Options: Default, Key, Settings, FireOnCreate.
+    Callback получает (enabled, control). Если options не нужен, допустим
+    короткий вызов AddToggle(name, callback).
+
+Tab:AddTextBox(name, options, callback) -> Control
+    Поле ввода; callback вызывается при потере фокуса. Options: Default,
+    Key, Placeholder.
+
+Tab:AddColorPicker(name, options, callback) -> Control
+    Палитра с кольцом оттенков, ползунками насыщенности/яркости и RGB-полями.
+    Callback получает Color3. Options: Default и Key.
+
+Tab:AddViewport(name, options) -> ViewportHandle
+    Показывает клонированного персонажа в ViewportFrame. Перетаскивай модель,
+    чтобы повернуть ее. Options.Character принимает Model или функцию,
+    которая возвращает Model; без него используется LocalPlayer.Character.
+
+Control:Get() -> value
+    Возвращает текущее значение toggle, textbox или color picker.
+
+Control:Set(value, silent) -> boolean
+    Задает значение. Передай silent=true, чтобы не вызывать callback.
+
+Control:AddTextBox / AddToggle / AddColorPicker / AddViewport
+    Добавляет соответствующий элемент в панель настроек переключателя.
+    Сначала создай переключатель, затем добавь ему настройки.
+
+ViewportHandle:Refresh() -> boolean
+    Пересоздает preview из указанного персонажа.
+
+ViewportHandle:Destroy()
+    Удаляет viewport и его соединения.
+
+КЛЮЧИ КОНФИГА
+    Указывай уникальный options.Key для сохранения значений между запусками.
+    Если Key не указан, библиотека формирует ключ из вкладки, имени и порядка
+    создания. Кнопки и ViewportFrame в конфиг не записываются.
+]]
+
+return MonoUI
