@@ -1,11 +1,20 @@
 --[[
-MonoUI v2.0 - минималистичная UI-библиотека для собственного Roblox experience.
+MonoUI v2.1 - минималистичная UI-библиотека для собственного Roblox experience.
 
 УСТАНОВКА В ROBLOX STUDIO
 1. Создай ModuleScript с именем MonoUI в ReplicatedStorage.
 2. Замени содержимое ModuleScript этим файлом целиком.
 3. Создай LocalScript в StarterPlayer > StarterPlayerScripts.
 4. Вызови библиотеку через require (см. пример внизу файла).
+
+ЧТО НОВОГО В v2.1 (совместимо с v2.0):
++ Анимации: открытие/сворачивание/закрытие окна, вкладки, секции, модалки, тосты
++ Ripple на кнопках, плавные слайдер и смена темы, пульсация мини-кнопки
++ Tab/Section:AddProgressBar(name, {Default, Max, Suffix}) -> handle:Set(value)
++ Window:Confirm{Title, Text, OnConfirm, OnCancel} и опция ConfirmClose = true
++ Опция Animations = false и MonoUI.Animations для отключения анимаций
+* Поиск больше не показывает элементы, скрытые через SetVisible(false)
+* Поиск находит элементы внутри свёрнутых секций
 
 ЧТО НОВОГО В v2.0 (полная совместимость с v1):
 + AddSlider (плавный ползунок с шагом Increment, суффиксом и ручным вводом числа)
@@ -45,7 +54,8 @@ Control.__index = Control
 LabelHandle.__index = LabelHandle
 ViewportHandle.__index = ViewportHandle
 
-MonoUI.Version = "2.0.0"
+MonoUI.Version = "2.1.0"
+MonoUI.Animations = true
 
 MonoUI.Themes = {
 	Noir = {
@@ -160,11 +170,49 @@ end
 local function tween(instance, duration, props, style, direction)
 	local tw = TweenService:Create(
 		instance,
-		TweenInfo.new(duration or 0.14, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out),
+		TweenInfo.new(MonoUI.Animations and (duration or 0.14) or 0, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out),
 		props
 	)
 	tw:Play()
 	return tw
+end
+
+local function getScale(object)
+	return object:FindFirstChild("MonoScale") or create("UIScale", object, { Name = "MonoScale" })
+end
+
+-- Счётчик отменяет отложенные действия прошлой анимации при быстрых кликах
+local function nextToken(object)
+	local token = (object:GetAttribute("MonoToken") or 0) + 1
+	object:SetAttribute("MonoToken", token)
+	return token
+end
+
+local function after(object, duration, fn)
+	local token = nextToken(object)
+	task.delay(MonoUI.Animations and duration or 0, function()
+		if object.Parent and object:GetAttribute("MonoToken") == token then
+			fn()
+		end
+	end)
+end
+
+local function showModal(overlay, panel)
+	nextToken(overlay)
+	overlay.Visible = true
+	overlay.BackgroundTransparency = 1
+	local scale = getScale(panel)
+	scale.Scale = 0.86
+	tween(overlay, 0.18, { BackgroundTransparency = 0.42 })
+	tween(scale, 0.24, { Scale = 1 }, Enum.EasingStyle.Back)
+end
+
+local function hideModal(overlay, panel)
+	tween(overlay, 0.14, { BackgroundTransparency = 1 })
+	tween(getScale(panel), 0.14, { Scale = 0.9 })
+	after(overlay, 0.14, function()
+		overlay.Visible = false
+	end)
 end
 
 local function safeCall(callback, ...)
@@ -198,6 +246,31 @@ end
 local function isPointerMove(input)
 	return input.UserInputType == Enum.UserInputType.MouseMovement
 		or input.UserInputType == Enum.UserInputType.Touch
+end
+
+local function ripple(window, button)
+	button.ClipsDescendants = true
+	window:_connect(button.InputBegan, function(input)
+		if not MonoUI.Animations or not isPointerStart(input) then
+			return
+		end
+		local size = math.max(button.AbsoluteSize.X, button.AbsoluteSize.Y) * 2
+		local circle = create("Frame", button, {
+			Name = "Ripple",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(input.Position.X - button.AbsolutePosition.X, input.Position.Y - button.AbsolutePosition.Y),
+			Size = UDim2.fromOffset(0, 0),
+			BackgroundColor3 = window._theme.AccentText,
+			BackgroundTransparency = 0.7,
+			BorderSizePixel = 0,
+			ZIndex = button.ZIndex + 1,
+		})
+		create("UICorner", circle, { CornerRadius = UDim.new(1, 0) })
+		tween(circle, 0.45, { Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1 })
+		task.delay(0.5, function()
+			circle:Destroy()
+		end)
+	end)
 end
 
 local function nextLayoutOrder(parent)
@@ -373,7 +446,11 @@ function Window:_applyThemeToAll()
 				and binding.Token(self._theme)
 				or self._theme[binding.Token]
 			if value ~= nil then
-				binding.Instance[binding.Property] = value
+				if typeof(value) == "Color3" then
+					tween(binding.Instance, 0.25, { [binding.Property] = value })
+				else
+					binding.Instance[binding.Property] = value
+				end
 			end
 		else
 			table.remove(self._themeBindings, index)
@@ -589,6 +666,7 @@ end
 function Control:SetVisible(visible)
 	self._visible = visible == true
 	if self._row then
+		self._row:SetAttribute("MonoHidden", not self._visible)
 		self._row.Visible = self._visible
 	end
 	return self
@@ -1055,8 +1133,8 @@ local function renderSlider(control, parent, isSetting, zIndex)
 	control._applyUI = function(value)
 		local span = math.max(opts.Max - opts.Min, 0.0001)
 		local alpha = math.clamp((value - opts.Min) / span, 0, 1)
-		fill.Size = UDim2.new(alpha, 0, 1, 0)
-		thumb.Position = UDim2.new(alpha, 0, 0.5, 0)
+		tween(fill, 0.08, { Size = UDim2.new(alpha, 0, 1, 0) })
+		tween(thumb, 0.08, { Position = UDim2.new(alpha, 0, 0.5, 0) })
 		if not valueBox:IsFocused() then
 			valueBox.Text = formatNumber(value, opts.Increment) .. suffix
 		end
@@ -1534,6 +1612,7 @@ renderControl = function(control, parent, isSetting)
 		renderColorPicker(control, parent, isSetting, zIndex)
 	end
 	if control._row then
+		control._row:SetAttribute("MonoHidden", not control._visible)
 		control._row.Visible = control._visible
 	end
 end
@@ -1698,6 +1777,7 @@ local function attachContainerBuilders(target, getParent, getWindow, getScope)
 			ZIndex = 4,
 		})
 		round(button, 4)
+		ripple(window, button)
 		window:_bindTheme(button, "BackgroundColor3", "Accent")
 		window:_bindTheme(button, "TextColor3", "AccentText")
 		window:_connect(button.Activated, function()
@@ -1706,6 +1786,69 @@ local function attachContainerBuilders(target, getParent, getWindow, getScope)
 			end
 		end)
 		return button
+	end
+
+	function target:AddProgressBar(name, options)
+		options = type(options) == "table" and options or {}
+		local window = getWindow(self)
+		local parent = getParent(self)
+		local maxValue = math.max(tonumber(options.Max) or 100, 0.0001)
+		local suffix = tostring(options.Suffix or "%")
+		local row = create("Frame", parent, {
+			Name = "MonoUIProgress",
+			Size = UDim2.new(1, 0, 0, 40),
+			BackgroundTransparency = 1,
+			LayoutOrder = nextLayoutOrder(parent),
+			ZIndex = 3,
+		})
+		row:SetAttribute("MonoSearch", string.lower(tostring(name)))
+		local function text(alignment)
+			local lbl = create("TextLabel", row, {
+				Position = UDim2.new(0, 4, 0, 2),
+				Size = UDim2.new(1, -8, 0, 20),
+				BackgroundTransparency = 1,
+				TextSize = 12,
+				Font = Enum.Font.Gotham,
+				TextXAlignment = alignment,
+				ZIndex = 4,
+			})
+			window:_bindTheme(lbl, "TextColor3", "Text")
+			return lbl
+		end
+		text(Enum.TextXAlignment.Left).Text = tostring(name)
+		local valueLabel = text(Enum.TextXAlignment.Right)
+		local track = create("Frame", row, {
+			Position = UDim2.new(0, 4, 0, 27),
+			Size = UDim2.new(1, -8, 0, 6),
+			BorderSizePixel = 0,
+			ZIndex = 4,
+		})
+		round(track, 3)
+		window:_bindTheme(track, "BackgroundColor3", "Off")
+		local fill = create("Frame", track, {
+			Size = UDim2.fromScale(0, 1),
+			BorderSizePixel = 0,
+			ZIndex = 5,
+		})
+		round(fill, 3)
+		window:_bindTheme(fill, "BackgroundColor3", "Accent")
+
+		local handle = { _value = 0 }
+		function handle:Set(value)
+			self._value = math.clamp(tonumber(value) or 0, 0, maxValue)
+			valueLabel.Text = tostring(math.floor(self._value + 0.5)) .. suffix
+			tween(fill, 0.3, { Size = UDim2.fromScale(self._value / maxValue, 1) })
+			return self
+		end
+		function handle:Get()
+			return self._value
+		end
+		function handle:SetVisible(visible)
+			row:SetAttribute("MonoHidden", visible ~= true)
+			row.Visible = visible == true
+			return self
+		end
+		return handle:Set(options.Default)
 	end
 
 	function target:AddToggle(name, options, callback)
@@ -1752,6 +1895,7 @@ end
 
 function LabelHandle:SetVisible(visible)
 	if self._row then
+		self._row:SetAttribute("MonoHidden", visible ~= true)
 		self._row.Visible = visible == true
 	end
 end
@@ -1848,11 +1992,27 @@ function Tab:AddSection(name, options)
 	})
 	create("UIListLayout", body, { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4) })
 
+	card:SetAttribute("Expanded", expanded)
+
 	if collapsible then
 		window:_connect(headerBtn.Activated, function()
 			expanded = not expanded
-			body.Visible = expanded
+			card:SetAttribute("Expanded", expanded)
 			chevron.Text = expanded and "-" or "+"
+			chevron.Rotation = expanded and -90 or 90
+			tween(chevron, 0.2, { Rotation = 0 })
+
+			local from = card.AbsoluteSize.Y
+			card.AutomaticSize = Enum.AutomaticSize.None
+			card.Size = UDim2.new(1, 0, 0, from)
+			body.Visible = true
+			local target = expanded and (34 + body.AbsoluteSize.Y) or 34
+			tween(card, 0.2, { Size = UDim2.new(1, 0, 0, target) })
+			after(card, 0.2, function()
+				body.Visible = expanded
+				card.AutomaticSize = Enum.AutomaticSize.Y
+				card.Size = UDim2.new(1, 0, 0, 36)
+			end)
 		end)
 	end
 
@@ -1871,12 +2031,19 @@ function Window:_showTab(tab)
 	if self._destroyed then
 		return
 	end
+	local switched = self._activeTab ~= tab
 	self._activeTab = tab
 	for _, other in ipairs(self._tabs) do
 		local selected = other == tab
 		other._page.Visible = selected
-		other._button.BackgroundColor3 = selected and self._theme.Accent or self._theme.Panel
-		other._button.TextColor3 = selected and self._theme.AccentText or self._theme.Muted
+		tween(other._button, 0.16, {
+			BackgroundColor3 = selected and self._theme.Accent or self._theme.Panel,
+			TextColor3 = selected and self._theme.AccentText or self._theme.Muted,
+		})
+		if selected and switched then
+			other._page.Position = UDim2.fromOffset(28, 0)
+			tween(other._page, 0.24, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Quint)
+		end
 	end
 	if self._searchBox and self._searchBox.Text ~= "" then
 		self:_applySearch(self._searchBox.Text)
@@ -1897,7 +2064,8 @@ function Window:_applySearch(query)
 					for _, sub in ipairs(body:GetChildren()) do
 						if sub:IsA("Frame") then
 							local attr = sub:GetAttribute("MonoSearch")
-							local match = q == "" or (attr and string.find(attr, q, 1, true) ~= nil)
+							local match = not sub:GetAttribute("MonoHidden")
+									and (q == "" or (attr and string.find(attr, q, 1, true) ~= nil))
 							sub.Visible = match
 							if match then
 								anyVisible = true
@@ -1906,10 +2074,17 @@ function Window:_applySearch(query)
 					end
 				end
 				child.Visible = q == "" or anyVisible
+					if body then
+						nextToken(child)
+						child.AutomaticSize = Enum.AutomaticSize.Y
+						child.Size = UDim2.new(1, 0, 0, 36)
+						body.Visible = (q ~= "" and anyVisible) or child:GetAttribute("Expanded") == true
+					end
 			else
 				local attr = child:GetAttribute("MonoSearch")
 				if attr then
-					child.Visible = q == "" or string.find(attr, q, 1, true) ~= nil
+					child.Visible = not child:GetAttribute("MonoHidden")
+							and (q == "" or string.find(attr, q, 1, true) ~= nil)
 				end
 			end
 		end
@@ -1996,18 +2171,116 @@ function Window:_minimize()
 	end
 	self._lastMiniIndex = index
 	self._miniButton.Text = MINI_SYMBOLS[index]
-	self._root.Visible = false
-	self._miniButton.Visible = true
 	self._minimized = true
+	self._rootDrag = nil
+
+	local scale = getScale(self._root)
+	tween(scale, 0.18, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+	after(self._root, 0.18, function()
+		self._root.Visible = false
+		self._miniButton.Visible = true
+		local mini = getScale(self._miniButton)
+		mini.Scale = 0
+		tween(mini, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
+	end)
 end
 
 function Window:_restore()
 	if self._destroyed then
 		return
 	end
+	nextToken(self._root)
 	self._miniButton.Visible = false
 	self._root.Visible = true
 	self._minimized = false
+	tween(getScale(self._root), 0.28, { Scale = 1 }, Enum.EasingStyle.Back)
+end
+
+function Window:_closeAnimated()
+	if self._destroyed or self._animatingClose then
+		return
+	end
+	self._animatingClose = true
+	tween(getScale(self._root), 0.18, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+	task.delay(MonoUI.Animations and 0.18 or 0, function()
+		self:Destroy()
+	end)
+end
+
+function Window:Confirm(options)
+	if self._destroyed then
+		return self
+	end
+	options = type(options) == "table" and options or {}
+	if self._confirmOverlay then
+		self._confirmOverlay:Destroy()
+	end
+	local overlay = create("TextButton", self._screen, {
+		Name = "ConfirmOverlay",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BorderSizePixel = 0,
+		Text = "",
+		AutoButtonColor = false,
+		ZIndex = 45,
+	})
+	self._confirmOverlay = overlay
+	local panel = create("Frame", overlay, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(300, 150),
+		BorderSizePixel = 0,
+		Active = true,
+		ZIndex = 46,
+	})
+	round(panel, 7)
+	self:_bindTheme(panel, "BackgroundColor3", "Panel")
+
+	local function label(text, y, height, size, token)
+		local lbl = create("TextLabel", panel, {
+			Position = UDim2.new(0, 16, 0, y),
+			Size = UDim2.new(1, -32, 0, height),
+			BackgroundTransparency = 1,
+			Text = tostring(text),
+			TextSize = size,
+			Font = Enum.Font.Gotham,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			ZIndex = 47,
+		})
+		self:_bindTheme(lbl, "TextColor3", token)
+	end
+	label(options.Title or "Confirm", 12, 22, 15, "Text")
+	label(options.Text or "Are you sure?", 40, 52, 12, "Muted")
+
+	local answered = false
+	local function button(text, x, background, color, callback)
+		local btn = create("TextButton", panel, {
+			Position = UDim2.new(x, x == 0 and 16 or 4, 1, -46),
+			Size = UDim2.new(0.5, -20, 0, 32),
+			BorderSizePixel = 0,
+			Text = tostring(text),
+			TextSize = 12,
+			Font = Enum.Font.GothamBold,
+			AutoButtonColor = true,
+			ZIndex = 47,
+		})
+		round(btn, 4)
+		self:_bindTheme(btn, "BackgroundColor3", background)
+		self:_bindTheme(btn, "TextColor3", color)
+		self:_connect(btn.Activated, function()
+			if answered then
+				return
+			end
+			answered = true
+			hideModal(overlay, panel)
+			safeCall(callback, self)
+		end)
+	end
+	button(options.CancelText or "Cancel", 0, "Raised", "Text", options.OnCancel)
+	button(options.ConfirmText or "OK", 0.5, "Accent", "AccentText", options.OnConfirm)
+	showModal(overlay, panel)
+	return self
 end
 
 function Window:Toggle()
@@ -2035,14 +2308,22 @@ function Window:Notify(options)
 	local bodyText = tostring(options.Text or options.Message or "")
 	local duration = math.clamp(tonumber(options.Duration) or 4, 1, 30)
 
-	local toast = create("Frame", self._notifyContainer, {
+	local holder = create("Frame", self._notifyContainer, {
+		Name = "NotificationHolder",
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		LayoutOrder = nextLayoutOrder(self._notifyContainer),
+		ZIndex = 50,
+	})
+	local toast = create("Frame", holder, {
 		Name = "Notification",
+		Position = UDim2.fromOffset(320, 0),
 		Size = UDim2.new(1, 0, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundColor3 = self._theme.Panel,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
-		LayoutOrder = nextLayoutOrder(self._notifyContainer),
 		ZIndex = 50,
 	})
 	round(toast, 6)
@@ -2119,13 +2400,16 @@ function Window:Notify(options)
 			return
 		end
 		closed = true
-		if toast and toast.Parent then
-			toast:Destroy()
-		end
+		tween(toast, 0.2, { Position = UDim2.fromOffset(320, 0) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+		after(holder, 0.2, function()
+			holder:Destroy()
+		end)
 	end
 
 	self:_connect(dismissBtn.Activated, closeToast)
-	tween(progress, duration, { Size = UDim2.new(0, 0, 0, 2) }, Enum.EasingStyle.Linear)
+	tween(toast, 0.3, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Quint)
+	-- таймер-полоска идёт всегда, даже с выключенными анимациями
+	TweenService:Create(progress, TweenInfo.new(duration, Enum.EasingStyle.Linear), { Size = UDim2.new(0, 0, 0, 2) }):Play()
 
 	local thread = task.delay(duration, closeToast)
 	table.insert(self._notifyThreads, thread)
@@ -2222,7 +2506,7 @@ function Window:_buildSettings()
 	self._settingsTitle = title
 
 	local function closeModal()
-		self._settingsOverlay.Visible = false
+		hideModal(overlay, panel)
 		self._activeSettingsControl = nil
 	end
 	self:_connect(close.Activated, closeModal)
@@ -2270,7 +2554,7 @@ function Window:_openSettings(control)
 			table.insert(self._activeSettingViewports, handle)
 		end
 	end
-	self._settingsOverlay.Visible = true
+	showModal(self._settingsOverlay, self._settingsOverlay.SettingsPanel)
 end
 
 function Window:_buildColorPicker()
@@ -2337,7 +2621,7 @@ function Window:_buildColorPicker()
 	self:_bindTheme(close, "TextColor3", "Text")
 
 	local function closePicker()
-		self._colorOverlay.Visible = false
+		hideModal(overlay, panel)
 		self._activeColorControl = nil
 		self._drag = nil
 	end
@@ -2668,7 +2952,7 @@ function Window:_openColorPicker(control)
 	end
 	self._activeColorControl = control
 	self._colorTitle.Text = control._name
-	self._colorOverlay.Visible = true
+	showModal(self._colorOverlay, self._colorPanel)
 	self:_syncColorPicker(control._value)
 end
 
@@ -3114,7 +3398,7 @@ function Window:ShowWelcome(options)
 		self:_bindTheme(continueButton, "TextColor3", "AccentText")
 		self:_connect(continueButton.Activated, function()
 			if self._welcomeOverlay then
-				self._welcomeOverlay.Visible = false
+				hideModal(overlay, panel)
 			end
 		end)
 		self._welcomeOverlay = overlay
@@ -3122,7 +3406,7 @@ function Window:ShowWelcome(options)
 
 	self._welcomeTitle.Text = tostring(options.Title or "Welcome")
 	self._welcomeText.Text = tostring(options.Text or options.Message or "Welcome to " .. self._titleLabel.Text .. ".")
-	self._welcomeOverlay.Visible = true
+	showModal(self._welcomeOverlay, self._welcomeOverlay.WelcomePanel)
 	return self
 end
 
@@ -3288,6 +3572,10 @@ function MonoUI.new(options)
 		toggleKey = parseKeyCode(options.ToggleKey) or toggleKey
 	end
 
+	if options.Animations ~= nil then
+		MonoUI.Animations = options.Animations ~= false
+	end
+
 	local self = setmetatable({
 		_destroyed = false,
 		_closing = false,
@@ -3338,7 +3626,7 @@ function MonoUI.new(options)
 		AutomaticSize = Enum.AutomaticSize.X,
 		Size = UDim2.new(0, 0, 1, 0),
 		BackgroundTransparency = 1,
-		Text = tostring(options.Watermark or "MonoUI v2.0"),
+		Text = tostring(options.Watermark or "MonoUI v2.1"),
 		TextColor3 = self._theme.Text,
 		TextSize = 11,
 		Font = Enum.Font.Code,
@@ -3557,17 +3845,60 @@ function MonoUI.new(options)
 		self:_minimize()
 	end)
 	self:_connect(close.Activated, function()
-		self:Destroy()
+		if options.ConfirmClose then
+			self:Confirm({
+				Title = "Close window",
+				Text = "All active toggles will be turned off.",
+				ConfirmText = "Close",
+				OnConfirm = function()
+					self:_closeAnimated()
+				end,
+			})
+		else
+			self:_closeAnimated()
+		end
 	end)
 
 	self:_buildSettings()
 	self:_buildColorPicker()
 	self:_installInputHandlers()
 
+	-- появление окна
+	local intro = getScale(root)
+	intro.Scale = 0.6
+	tween(intro, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
+
+	-- "дыхание" мини-кнопки
+	local miniStroke = outline(miniButton, self._theme.Accent, 0.2, 2)
+	self:_bindTheme(miniStroke, "Color", "Accent")
+	if MonoUI.Animations then
+		TweenService:Create(
+			miniStroke,
+			TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+			{ Thickness = 6, Transparency = 0.9 }
+		):Play()
+	end
+
 	if options.Welcome then
 		self:ShowWelcome(options.Welcome)
 	end
 	return self
 end
+
+--[[ ПРИМЕР (LocalScript)
+
+local MonoUI = require(game.ReplicatedStorage:WaitForChild("MonoUI"))
+local window = MonoUI.new({ Title = "My Game", ConfirmClose = true })
+local tab = window:AddTab("Main")
+
+local bar = tab:AddProgressBar("Loading", { Default = 0 })
+tab:AddButton("Fill", function()
+	bar:Set(100)
+	window:Notify({ Title = "Done", Text = "Progress complete" })
+end)
+
+local section = tab:AddSection("Options")
+section:AddSlider("Volume", { Min = 0, Max = 100, Default = 50, Suffix = "%" })
+]]
 
 return MonoUI
